@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Next Train</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#111;--mute:#666;--line:#e3e3e3;--card:#f5f5f5;--red:#e4002b;--ok:#0a7a3d;--late:#b45309}
+@media(prefers-color-scheme:dark){:root{--bg:#0e0e0e;--ink:#f2f2f2;--mute:#9a9a9a;--line:#2a2a2a;--card:#191919;--ok:#4cc985;--late:#f59e0b}}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Roboto",sans-serif;padding-bottom:40px}
+header{border-top:6px solid var(--red);padding:18px 16px 14px;position:relative}
+#onTrain{position:relative;margin:0 16px 14px;padding:12px 44px 12px 14px;border-radius:14px;background:var(--ink);color:var(--bg)}
+#onTrain .small{color:inherit;opacity:.75}
+.otHead{font-size:22px;font-weight:800;line-height:1.2;margin:2px 0 4px}
+.otRow{display:flex;justify-content:space-between;gap:10px;padding:8px 0 0;margin-top:8px;border-top:1px solid rgba(127,127,127,.4)}
+.otT b{font-size:20px}
+#otX{position:absolute;top:4px;right:4px;width:44px;height:44px;padding:0;border:0;background:none;color:inherit;font-size:20px}
+#remBtn{position:absolute;top:10px;right:10px;width:52px;height:52px;padding:0;border:0;background:none;color:var(--mute);display:flex;align-items:center;justify-content:center}
+#remBtn.on{color:var(--red)}
+#remCount{position:absolute;top:6px;right:4px;font-size:12px;font-weight:800;background:var(--red);color:#fff;border-radius:9px;min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 4px}
+#remCount:empty{display:none}
+.small{font-size:13px;color:var(--mute)}
+h1{font-size:40px;line-height:1.05;margin:4px 0 6px;font-weight:800;letter-spacing:-.5px}
+h2{font-size:20px;margin:0 0 8px;font-weight:800}
+section{padding:14px 16px;border-top:1px solid var(--line)}
+button{font:inherit;font-size:15px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:44px;padding:0 14px;font-weight:600}
+button.primary{background:var(--red);border-color:var(--red);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.fav{background:var(--card);border-radius:14px;padding:12px 14px;margin:0 0 10px}
+.fav h3{margin:0 0 6px;font-size:17px}
+.trip{display:grid;grid-template-columns:76px 1fr auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.trip:first-of-type{border-top:0}
+.time{font-size:28px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums}
+.time.gone{text-decoration:line-through;color:var(--mute)}
+.mins{font-weight:700;text-align:right;white-space:nowrap}
+.plat{display:inline-block;background:var(--ink);color:var(--bg);font-weight:800;border-radius:6px;padding:0 7px;font-size:14px}
+.live{color:var(--ok);font-weight:700}.lateTxt{color:var(--late);font-weight:700}.cx{color:var(--red);font-weight:800}
+.dir{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+@media(min-width:640px){.dir{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.dep{display:grid;grid-template-columns:58px 1fr auto;gap:0 10px;padding:8px 0;border-top:1px solid var(--line);align-items:center}
+.dep .t{font-weight:800;font-size:20px;font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:0}
+#picker{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5}
+#picker.open{display:flex}
+#picker .top{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;gap:8px}
+#q{flex:1;font:inherit;font-size:16px;padding:0 12px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+#list{overflow:auto;flex:1}
+.st{display:flex;align-items:center;gap:8px;padding:0 8px 0 16px;border-bottom:1px solid var(--line);min-height:52px}
+.st .nm{flex:1;padding:12px 0}
+.star{border:0;background:none;font-size:24px;min-width:48px;color:var(--mute)}
+.star.on{color:var(--red)}
+.empty{color:var(--mute);padding:6px 0}
+select,input[type=time]{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 10px}
+.change{margin:8px 0 6px;padding:4px 0;border-top:2px dashed var(--line);font-weight:700;color:var(--red)}
+.leave{font-size:18px;margin:2px 0 6px}.leave b{font-size:22px}
+.remtag{display:inline-block;margin-left:6px;font-size:13px;font-weight:700;color:var(--red)}
+[data-rem]{cursor:pointer}
+#remBanner{margin:0 16px 12px;padding:8px 12px;border-radius:10px;background:var(--card);border-left:4px solid var(--red);font-size:14px}
+#remBanner button{min-height:36px;margin-left:6px}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;z-index:9}
+.page{position:fixed;inset:0;background:var(--bg);display:none;z-index:6;overflow:auto}
+.page.open{display:block}
+.page .top{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:12px 16px;border-top:6px solid var(--red);position:sticky;top:0;background:var(--bg)}
+.page h2{margin:0;font-size:18px}
+h3[data-more]{cursor:pointer}.chev{color:var(--red);font-size:22px;line-height:1}
+.remrow{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}
+.warn{background:var(--card);border-left:4px solid var(--late);padding:8px 12px;margin:10px 0;border-radius:8px}
+.warn button{margin-top:6px}
+.st.sel .nm{font-weight:800}
+#updBanner{margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--card);border-left:4px solid var(--ok)}
+#sheet.open{display:flex}
+#sheet .box{background:var(--bg);width:100%;padding:18px 16px 28px;border-radius:16px 16px 0 0}
+#sheet h3{margin:0 0 12px;font-size:18px}
+</style>
+</head>
+<body>
+<header>
+  <button id="remBtn" style="display:none" aria-label="Reminders"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M5 4 2.5 6.5M19 4l2.5 2.5"/></svg><span id="remCount"></span></button>
+  <div class="small" id="where">Finding your location…</div>
+  <h1 id="stName">Next Train</h1>
+  <div class="row">
+    <button class="primary" id="locBtn">Use my location</button>
+    <button id="pickBtn">Choose station</button>
+  </div>
+  <div id="updBanner" style="display:none"></div>
+</header>
+<div id="onTrain" style="display:none"></div>
+<section>
+  <h2>Your stations</h2>
+  <div class="small" id="tapHint" style="margin:-4px 0 8px">Tap a train to get a reminder before it leaves.</div>
+  <div id="favs"></div>
+</section>
+<section>
+  <h2>Get me home by</h2>
+  <div class="row" style="margin-bottom:8px">
+    <button id="homeBtn" aria-label="Home station">Burpengary ▾</button>
+    <input id="homeBy" type="time" aria-label="Arrive by">
+  </div>
+  <div id="homeOut"></div>
+</section>
+<section>
+  <div class="dir">
+    <div><h2>Northbound</h2><div id="north"></div></div>
+    <div><h2>Southbound</h2><div id="south"></div></div>
+  </div>
+</section>
+<section class="small" id="foot"></section>
+<div id="picker">
+  <div class="top"><input id="q" placeholder="Search stations" autocomplete="off"><button id="closePick">Done</button></div>
+  <div class="small" style="padding:8px 16px"><span id="pickTitle">Tap a name to see its trains.</span> Tap ☆ to add it to Your stations.</div>
+  <div id="list"></div>
+</div>
+<div id="more" class="page">
+  <div class="top"><h2 id="moreTitle"></h2><button id="moreClose">Back</button></div>
+  <div class="small" style="padding:0 16px 6px">Tap a train to get a reminder.</div>
+  <div id="moreList" style="padding:0 16px 30px"></div>
+</div>
+<div id="rems" class="page">
+  <div class="top"><h2>Reminders</h2><button id="remsClose">Back</button></div>
+  <div id="remList" style="padding:0 16px"></div>
+</div>
+<div id="sheet">
+  <div class="box">
+    <h3 id="sheetTitle"></h3>
+    <label class="row">Remind me
+      <select id="remMins"><option>1</option><option>2</option><option>5</option><option>10</option><option>15</option><option>20</option><option>30</option><option>45</option><option>60</option></select>
+      minutes before it leaves</label>
+    <div id="sheetMsg" class="small"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="primary" id="sheetSet">Set reminder</button>
+      <button id="sheetCancel">Remove reminder</button>
+      <button id="sheetClose">Close</button>
+    </div>
+  </div>
+</div>
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
