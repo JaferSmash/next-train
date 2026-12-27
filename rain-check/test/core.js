@@ -40,6 +40,10 @@ assert.deepEqual(C.rank([{ id: 1 }, { id: 2, acc: { exact: .5 } }, { id: 3, acc:
 // radar: known colours, captions skipped, and places on the picture
 const px = (...c) => c.concat(Array(25 - c.length).fill([192, 192, 192, 255])).flat(), mid = c => { const a = Array(25).fill([255, 255, 255, 0]); a[12] = c; return a.flat(); };
 assert.equal(C.readBin(mid([127, 178, 255, 255])), 4); assert.equal(C.readBin(mid([192, 192, 192, 255])), 0); assert.equal(C.readBin(px()), null);
+assert.equal(C.radarsNear(-16.92, 145.77).length, 0); assert.equal(C.radarsFar(-16.92, 145.77)[0].id, '19'); assert.equal(C.radarsFar(-25.9, 139.35).length, 0); // Cairns has only a rain rate radar, Birdsville none
+{ const r = C.radarsNear(-28.6, 152.1)[0]; assert(r.id === '66' && r.km > 140); } assert.deepEqual(C.radarsFar(-31.68, 128.88), []);
+{ const r = C.radarsFar(-27.47, 153.03)[0], a = C.pixel(r, -27.47, 153.03), b = C.pixel(r, -27.47, 153.03, 1); assert(Math.abs((a[0] - 256) / 2 - (b[0] - 256)) <= 1 && Math.abs((a[1] - 256) / 2 - (b[1] - 256)) <= 1); }
+assert.equal(C.readRate(mid([120, 120, 255, 255])), 1.5); assert.equal(C.readRate(mid([0, 0, 0, 0])), 0); assert.equal(C.meanRate([1, 2, null, 3]), 2); assert.equal(C.meanRate([1, null, null]), null);
 const bne = C.radarsNear(-27.47, 153.03)[0]; assert.equal(bne.id, '66'); assert.deepEqual(C.pixel(bne, bne.lat, bne.lon), [256, 256]);
 const north = C.pixel(bne, bne.lat + 0.4497, bne.lon); assert(north[0] === 256 && Math.abs(north[1] - 156) <= 1);
 // rain at the spot: the gauge picks the value inside the radar's range, and part days follow the gauge's timing
@@ -49,6 +53,8 @@ const rad = { hour: { t: end, bin: 3 }, since: { t: end, bin: 3 }, days: [{ t: n
 assert.deepEqual([C.spotRain(rad, G, 1, nine).mm, C.spotRain(rad, G, 1, nine).lo], [5, 5]);
 near(C.spotRain(rad, G, 24, nine).mm, 15); assert.equal(C.spotRain(rad, G, 8, nine).mm, 5); near(C.spotRain(rad, G, 72, nine).mm, 15);
 assert.equal(C.spotRain(null, G, 24).mm, 6); assert.equal(C.spotRain(null, G, 24).radar, false); assert.equal(C.spotRain(null, [], 24), null);
+{ const far = { t: end, mm: 3, km: 200 }, only = C.spotRain(null, [], 1, nine, {}, null, null, far); assert(only.far && only.mm === 3 && only.end === end); assert.equal(C.spotRain(null, [], 8, nine, {}, null, null, far), null);
+  const both = C.spotRain(null, G, 1, nine, {}, null, null, far); assert(both.far && both.mm > 2 && both.mm < 3); assert.equal(C.spotRain(null, G, 24, nine, {}, null, null, far).mm, 6); assert.equal(C.spotRain(rad, G, 1, nine, {}, null, null, far).mm, 5); }
 assert.equal(C.spotRain({ ...rad, hour: null }, G, 24, nine).radar, false);
 // 30 days: the daily map fills the days the radar doesn't reach, and a missing day gives no total
 const grid = {}; for (let k = 3; k < 31; k++) grid[nine - k * 24 * H] = 1;

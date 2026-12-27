@@ -47,7 +47,7 @@ h2{font-size:18px;margin:0 0 8px}
 svg{display:block;width:100%;height:auto;touch-action:pan-y}
 svg text{fill:var(--mute);font-size:12px}
 .key{display:flex;flex-wrap:wrap;gap:4px 16px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
-#read{min-height:22px;font-weight:600}
+.read{min-height:22px;font-weight:600}
 details{margin-top:10px}summary{min-height:44px;padding:10px 0;font-weight:600;cursor:pointer}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{text-align:right;padding:6px 0 6px 8px;border-top:1px solid var(--line)}th{font-size:13px;color:var(--mute);font-weight:600;vertical-align:bottom}
@@ -110,6 +110,7 @@ h3{font-size:16px;margin:24px 0 6px}
   <button class="num" data-open="tempPage"><span class="big" id="tNow"></span><span class="more" aria-hidden="true">Details</span></button>
   <div id="tMsg" class="small"></div>
   <div class="temps" id="temps"></div>
+  <div id="tempChart"></div>
 </section>
 <section><button class="wide" data-open="srcPage">Sources</button></section>
 </main>
@@ -127,11 +128,13 @@ h3{font-size:16px;margin:24px 0 6px}
 <div id="pastPage" class="page info"><div class="in">
   <div class="top"><h2>How much it rained</h2><button data-close>Back</button></div>
   <div id="pastSub"></div>
+  <div id="pastChart"></div>
   <details id="gaugeBox"><summary>Rain gauges around you</summary><div class="lines" id="gauges"></div></details>
 </div></div>
 <div id="nextPage" class="page info"><div class="in">
   <div class="top"><h2>How much it will rain</h2><button data-close>Back</button></div>
   <div id="nextSub"></div>
+  <div id="nextChart"></div>
   <button class="wide gap" data-open="srcPage">Compare all sources</button>
 </div></div>
 <div id="daysPage" class="page info"><div class="in">
@@ -142,7 +145,7 @@ h3{font-size:16px;margin:24px 0 6px}
   <div class="top"><h2>How hot it is</h2><button data-close>Back</button></div>
   <div id="tSub"></div>
   <div id="tTimes" class="small"></div>
-  <div id="charts"></div>
+  <div id="tempList"></div>
 </div></div>
 <div id="srcPage" class="page info"><div class="in">
   <div class="top"><h2>Sources</h2><button data-close>Back</button></div>
