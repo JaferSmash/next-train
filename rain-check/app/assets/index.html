@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rain Check</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#191919;--mute:#666;--line:#e7e7e7;--axis:#c2c2c2;--card:#f3f5f8;--rain:#257de0;--rain2:#84b9f3;--heat:#f47230;--btn:#1b64be}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--ink:#efefef;--mute:#a3a3a3;--line:#303030;--axis:#555;--card:#1d1f23;--rain:#338ced;--rain2:#1757ac;--heat:#e76624;--btn:#2370cd}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0 auto;max-width:640px;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Roboto",sans-serif;padding-bottom:40px}
+button,input{font:inherit;color:inherit}
+button{font-size:15px;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--card);min-height:44px;padding:0 14px}
+button.primary{background:var(--btn);border-color:var(--btn);color:#fff}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--rain);outline-offset:2px}
+.small{font-size:14px;color:var(--mute)}
+header{display:flex;align-items:center;gap:8px;padding:12px 16px 8px}
+#place{flex:1;text-align:left;background:none;border:0;padding:4px 0;font-weight:400;line-height:1.25}
+#place b{display:block;font-size:22px;overflow-wrap:anywhere}
+#favs{display:flex;gap:8px;overflow-x:auto;padding:0 16px 12px}
+#favs button{flex:none;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:22px}
+#favs button.on{background:var(--btn);border-color:var(--btn);color:#fff}
+#msg,#upd{margin:0 16px 12px;padding:10px 14px;border-radius:10px;background:var(--card)}
+#upd{display:flex;align-items:center;gap:10px}#upd span{flex:1}
+section{padding:18px 16px;border-top:1px solid var(--line)}
+h2{font-size:18px;margin:0 0 8px}
+.big{font-size:60px;line-height:1.05;font-weight:800;letter-spacing:-1.5px;margin:10px 0 4px}
+.big i{font-style:normal;font-size:24px;letter-spacing:0;font-weight:700;margin-left:5px}
+.seg{display:flex;gap:8px}
+.seg button{flex:1;padding:0 6px}
+.seg button.on{background:var(--btn);border-color:var(--btn);color:#fff}
+.custom{display:flex;align-items:center;gap:8px;margin-top:8px}
+.custom input{width:84px;min-height:44px;text-align:center;font-size:18px;font-weight:700;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
+.custom button{width:48px;padding:0;font-size:22px}.custom .clr{width:auto;padding:0 12px;font-size:15px;margin-left:auto}
+.adds{display:flex;gap:8px;margin-top:8px}.adds button{flex:1;padding:0 4px}
+.lines{margin-top:10px}
+.ln{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
+.ln b{white-space:nowrap}
+.temps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 4px}
+.temps b{display:block;font-size:22px}
+.chartTitle{display:flex;justify-content:space-between;gap:8px;font-weight:700;margin:18px 0 2px}
+.chartTitle span{font-weight:400}
+svg{display:block;width:100%;height:auto;touch-action:pan-y}
+svg text{fill:var(--mute);font-size:12px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+#read{min-height:22px;font-weight:600}
+details{margin-top:10px}summary{min-height:44px;padding:10px 0;font-weight:600;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 0 6px 8px;border-top:1px solid var(--line)}th{font-size:13px;color:var(--mute);font-weight:600;vertical-align:bottom}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+.src{padding:12px 0;border-top:1px solid var(--line)}
+.srcTop{display:flex;gap:10px;align-items:baseline}
+.srcTop .n{width:24px;font-weight:800;font-size:18px}.srcTop .nm{flex:1;font-weight:700}
+.srcTop .sc{font-weight:800;white-space:nowrap}
+.srcIn{padding-left:34px}
+.vals{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0}
+.vals b{display:block;font-size:18px}
+.page{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5}
+.page.open{display:flex}
+.page .in{width:100%;max-width:640px;margin:0 auto;padding:14px 16px;overflow:auto;flex:1}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.top h2{margin:0;font-size:22px}
+.page input[type=text]{width:100%;min-height:48px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:16px}
+.page .wide{width:100%;margin:0 0 12px}
+.hit{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0;font-weight:400}
+.hit b{display:block}
+.fv{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.fv div{flex:1}
+h3{font-size:16px;margin:24px 0 6px}
+</style>
+</head>
+<body>
+<header>
+  <button id="place" aria-label="Change location"><b id="pName"></b><span class="small" id="pSub"></span></button>
+  <button id="refresh">Refresh</button>
+</header>
+<div id="favs"></div>
+<div id="upd" hidden><span id="updTxt"></span><button class="primary" id="updGo">Update</button></div>
+<div id="msg" role="status" hidden></div>
+<main id="main">
+<section>
+  <h2>How much it rained</h2>
+  <div class="seg" id="pastSeg"></div><div id="pastCus"></div>
+  <div class="big" id="pastBig"></div><div id="pastSub"></div>
+  <div class="lines" id="gauges"></div>
+</section>
+<section>
+  <h2>How much it will rain</h2>
+  <div class="seg" id="nextSeg"></div><div id="nextCus"></div>
+  <div class="big" id="nextBig"></div><div id="nextSub"></div>
+</section>
+<section>
+  <h2>How hot it is</h2>
+  <div class="big" id="tNow"></div><div id="tSub"></div>
+  <div class="temps" id="temps"></div>
+  <div id="charts"></div>
+</section>
+<section>
+  <h2>Sources, most accurate first</h2>
+  <div class="small" id="rankNote"></div>
+  <div id="sources"></div>
+</section>
+<section class="small">Rain gauges and official forecast: Bureau of Meteorology. Weather models: Open-Meteo.com (CC BY 4.0). Also MET Norway and World Weather Online via wttr.in. For everyday use, not for safety decisions. Check bom.gov.au for warnings.</section>
+</main>
+<div id="locPage" class="page"><div class="in">
+  <div class="top"><h2>Location</h2><button id="locClose">Done</button></div>
+  <button class="primary wide" id="useGps">Use where I am now</button>
+  <input type="text" id="q" placeholder="Search for a suburb or town" autocomplete="off" aria-label="Search for a suburb or town">
+  <div class="small" style="margin-top:6px">You can also type coordinates, such as -27.47, 153.03</div>
+  <div id="hits"></div>
+  <h3>Favourites</h3>
+  <div class="small">A favourite saves the location together with your rain times.</div>
+  <div id="favList"></div>
+  <div style="display:flex;gap:8px;margin-top:12px"><input type="text" id="favName" aria-label="Name for this favourite" placeholder="Name"><button id="favAdd">Save current</button></div>
+</div></div>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

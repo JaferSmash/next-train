@@ -1,0 +1,340 @@
+// Rain Check: all the weather maths, with no screen code, so it can be tested in Node.
+(function (g) {
+  const H = 3600e3;
+  const MODELS = [
+    ['ecmwf_ifs025', 'ECMWF', 'Europe'],
+    ['ukmo_seamless', 'UK Met Office', 'UK'],
+    ['gfs_seamless', 'NOAA GFS', 'USA'],
+    ['icon_seamless', 'DWD ICON', 'Germany'],
+    ['jma_seamless', 'JMA', 'Japan'],
+    ['gem_seamless', 'GEM', 'Canada'],
+    ['meteofrance_seamless', 'Météo-France', 'France'],
+    ['cma_grapes_global', 'CMA GRAPES', 'China']
+  ];
+  const num = v => (v === null || v === undefined || v === '' || v === '-' || !isFinite(v)) ? null : +v;
+
+  // ---- places ----
+  function km(a, b, c, d) {
+    const r = Math.PI / 180, x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2);
+    return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(a * r) * Math.cos(c * r) * y * y));
+  }
+  function geohash(lat, lon, n) {
+    const A = '0123456789bcdefghjkmnpqrstuvwxyz', la = [-90, 90], lo = [-180, 180];
+    let s = '', bit = 0, ch = 0, even = true;
+    while (s.length < n) {
+      const r = even ? lo : la, v = even ? lon : lat, m = (r[0] + r[1]) / 2;
+      ch = ch * 2 + (v >= m ? 1 : 0); r[v >= m ? 0 : 1] = m; even = !even;
+      if (++bit === 5) { s += A[ch]; bit = 0; ch = 0; }
+    }
+    return s;
+  }
+  // Rough state boxes that overlap at the borders, so a gauge just over the border still counts.
+  const STATES = [['Q', -29.7, -9, 137.5, 154.5], ['N', -38, -27.7, 140.5, 160], ['V', -39.7, -33.5, 140.5, 150.5],
+    ['S', -38.5, -25.5, 128.5, 141.5], ['W', -36, -12, 112, 129.5], ['D', -26.5, -9, 128.5, 138.5], ['T', -44.5, -39, 143, 149]];
+  const states = (lat, lon) => STATES.filter(s => lat >= s[1] && lat <= s[2] && lon >= s[3] && lon <= s[4]).map(s => s[0]);
+
+  // ---- time series: rain is [{a,b,mm}] covering the time a..b; temperature is [[time,°C]] ----
+  // Rain inside a window. Null when the data covers less than 90% of it.
+  function rainIn(series, from, to) {
+    let mm = 0, cov = 0;
+    for (const s of series) {
+      const o = Math.min(s.b, to) - Math.max(s.a, from);
+      if (o > 0 && s.mm !== null) { mm += s.mm * o / (s.b - s.a); cov += o; }
+    }
+    return cov >= 0.9 * (to - from) ? mm : null;
+  }
+  function tempAt(series, t, tol) {
+    let best = null, d = tol === undefined ? 45 * 60e3 : tol;
+    for (const p of series) if (p[1] !== null && Math.abs(p[0] - t) <= d) { d = Math.abs(p[0] - t); best = p[1]; }
+    return best;
+  }
+
+  // ---- Bureau of Meteorology gauges ----
+  function parseStations(xml, state) {
+    const out = [], re = /<station\s([^>]*)>([\s\S]*?)<\/station>/g; let m;
+    while ((m = re.exec(xml))) {
+      const at = {}; m[1].replace(/([\w-]+)="([^"]*)"/g, (_, k, v) => { at[k] = v; });
+      const lat = num(at.lat), lon = num(at.lon);
+      if (!at['wmo-id'] || lat === null || lon === null) continue;
+      out.push({ wmo: at['wmo-id'], name: at.description || at['stn-name'], lat, lon, state, rain: /type="rain/.test(m[2]) });
+    }
+    return out;
+  }
+  const stamp = s => Date.UTC(+s.slice(0, 4), s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12));
+  // The Bureau gives a running total that restarts after 9 am local time. Turn it into rain between readings.
+  function parseGauge(json) {
+    const rows = ((json.observations || {}).data || []).map(r => ({
+      t: stamp(r.aifstime_utc), local: stamp(r.aifstime_local || r.local_date_time_full), c: num(r.rain_trace), temp: num(r.air_temp), feels: num(r.apparent_t)
+    })).sort((x, y) => x.t - y.t);
+    const day = r => Math.floor((r.local - 9 * H - 1) / (24 * H)); // the 9:00 reading closes the previous rain day
+    const rain = []; let p = null;
+    for (const r of rows) {
+      if (r.c === null) continue;
+      if (p && r.t > p.t && r.t - p.t <= 3 * H) {
+        const mm = day(r) === day(p) ? Math.max(0, r.c - p.c) : r.c;
+        rain.push({ a: p.t, b: r.t, mm: Math.round(mm * 10) / 10 });
+      }
+      p = r;
+    }
+    const temps = rows.filter(r => r.temp !== null).map(r => [r.t, r.temp]);
+    const last = rows.filter(r => r.temp !== null).pop();
+    return { rain, temps, feels: last ? last.feels : null, last: rows.length ? rows[rows.length - 1].t : 0, lastRain: p ? p.t : 0 };
+  }
+
+  // ---- forecast sources; each becomes {id,name,note,rain,temps,chance:[[hourEnd,%]]} ----
+  function col(h, v, id, single) { return h[v + '_' + id] || (single ? h[v] : null) || null; }
+  function parseOpenMeteo(json, ids) {
+    const h = json.hourly || {}, T = (h.time || []).map(t => t * 1000), out = [];
+    for (const [id, name, from] of MODELS) {
+      if (!ids.includes(id)) continue;
+      const one = ids.length === 1, p = col(h, 'precipitation', id, one), c = col(h, 'temperature_2m', id, one), q = col(h, 'precipitation_probability', id, one);
+      const rain = p ? T.map((t, i) => ({ a: t - H, b: t, mm: num(p[i]) })).filter(x => x.mm !== null) : [];
+      const temps = c ? T.map((t, i) => [t, num(c[i])]).filter(x => x[1] !== null) : [];
+      if (rain.length || temps.length)
+        out.push({ id, name, note: from, rain, temps, chance: q ? T.map((t, i) => [t, num(q[i])]).filter(x => x[1] !== null) : [] });
+    }
+    return out;
+  }
+  // What each model said a day earlier: {id: {hourEnd: [mm, °C]}}
+  function parsePrevious(json, ids) {
+    const h = json.hourly || {}, out = {};
+    for (const id of ids) {
+      const p = col(h, 'precipitation_previous_day1', id, ids.length === 1), c = col(h, 'temperature_2m_previous_day1', id, ids.length === 1);
+      if (!p && !c) continue;
+      const o = {};
+      h.time.forEach((t, i) => { const r = p ? num(p[i]) : null, k = c ? num(c[i]) : null; if (r !== null || k !== null) o[t * 1000] = [r, k]; });
+      out[id] = o;
+    }
+    return out;
+  }
+  function parseBomHourly(json) {
+    const rain = [], temps = [], chance = [];
+    for (const r of json.data || []) {
+      const t = Date.parse(r.time); if (!isFinite(t)) continue;
+      if (num(r.temp) !== null) temps.push([t, num(r.temp)]);
+      const k = r.rain || {}, am = k.amount || {}, lo = num(am.min), hi = num(am.max);
+      const mid = num(k.precipitation_amount_50_percent_chance);
+      const mm = mid !== null ? mid : lo === null && hi === null ? null : hi === null ? lo : (lo === null ? hi : (lo + hi) / 2);
+      if (mm !== null) rain.push({ a: t, b: t + H, mm });
+      if (num(k.chance) !== null) chance.push([t + H, num(k.chance)]);
+    }
+    return { id: 'bom', name: 'Bureau of Meteorology', note: 'Official Australian forecast', rain, temps, chance };
+  }
+  function parseMetNo(json) {
+    const ts = ((json.properties || {}).timeseries) || [], rain = [], temps = []; let end = 0;
+    for (const x of ts) {
+      const t = Date.parse(x.time), d = x.data || {};
+      const c = num(((d.instant || {}).details || {}).air_temperature); if (c !== null) temps.push([t, c]);
+      for (const n of [1, 6]) {
+        const mm = d['next_' + n + '_hours'] ? num((d['next_' + n + '_hours'].details || {}).precipitation_amount) : null;
+        if (mm !== null && t >= end) { rain.push({ a: t, b: t + n * H, mm }); end = t + n * H; break; }
+      }
+    }
+    return { id: 'metno', name: 'MET Norway (Yr)', note: 'Norway', rain, temps, chance: [] };
+  }
+  function parseWttr(json, offsetMs) {
+    const rain = [], temps = [], chance = [];
+    for (const d of json.weather || []) for (const x of d.hourly || []) {
+      const t = Date.parse(d.date + 'T00:00:00Z') + (+x.time / 100) * H - offsetMs;
+      const mm = num(x.precipMM), c = num(x.tempC), q = num(x.chanceofrain);
+      if (mm !== null) rain.push({ a: t, b: t + 3 * H, mm });
+      if (c !== null) temps.push([t, c]);
+      if (q !== null) chance.push([t + 3 * H, q]);
+    }
+    return { id: 'wwo', name: 'World Weather Online', note: 'via wttr.in', rain, temps, chance, noPast: true };
+  }
+
+  // ---- Bureau rainfall radar: gauge-adjusted rain on a grid of about 500 m, 128 km around each of these radars ----
+  const RADARS = [['01', -37.691, 144.946], ['02', -37.852, 144.757], ['03', -34.264, 150.874], ['04', -32.732, 152.025],
+    ['06', -28.8, 114.7], ['08', -25.957, 152.577], ['107', -20.751, 143.141], ['17', -17.948, 122.235],
+    ['31', -34.95, 117.8], ['32', -33.83, 121.891], ['33', -32.129, 133.696], ['38', -33.097, 119.009],
+    ['40', -35.663, 149.511], ['46', -35.331, 138.501], ['48', -30.785, 121.452], ['52', -41.181, 145.578],
+    ['58', -31.777, 117.953], ['64', -34.617, 138.469], ['66', -27.718, 153.24], ['70', -32.392, 115.867],
+    ['71', -33.701, 151.21], ['74', -18.997, 144.996], ['75', -20.711, 139.555], ['76', -43.112, 147.806],
+    ['79', -30.36, 116.292], ['93', -29.969, 146.812], ['94', -33.552, 145.529], ['95', -35.998, 142.013],
+    ['96', -32.744, 148.708], ['97', -34.287, 141.598], ['98', -25.696, 149.898]];
+  const COLOURS = [[127, 254, 255], [127, 228, 255], [127, 203, 255], [127, 178, 255], [127, 153, 255], [127, 127, 204], [127, 255, 153], [127, 229, 127],
+    [127, 204, 127], [255, 228, 127], [255, 203, 127], [255, 178, 127], [255, 127, 127], [229, 127, 127], [204, 127, 127], [255, 64, 64]];
+  // Millimetres where each colour starts. The Bureau's legend labels 0.2, 10, 25, 50, 100 and 250;
+  // the steps between are estimates checked against gauge totals.
+  const STEPS = [0.2, 1, 5, 10, 15, 20, 25, 30, 40, 50, 65, 80, 100, 150, 200, 250, 350];
+  const levels = bin => bin ? [STEPS[bin - 1], STEPS[bin]] : [0, 0];
+  const radarsNear = (lat, lon) => RADARS.map(r => ({ id: r[0], lat: r[1], lon: r[2], km: km(lat, lon, r[1], r[2]) })).filter(r => r.km <= 122).sort((x, y) => x.km - y.km);
+  // Where a place falls on a radar's 512 x 512 picture (256 km across, radar in the centre)
+  function pixel(r, lat, lon) {
+    const q = Math.PI / 180, a = r.lat * q, b = lat * q, d = (lon - r.lon) * q;
+    const c = Math.acos(Math.min(1, Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(d))), k = 12742 * (c < 1e-9 ? 1 : c / Math.sin(c));
+    return [Math.round(256 + k * Math.cos(b) * Math.sin(d)), Math.round(256 - k * (Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(d)))];
+  }
+  // rgba is the 5 x 5 block around the place. Use the centre, or the closest readable square if a caption covers it.
+  function readBin(rgba) {
+    const at = i => { const [r, g, b, a] = rgba.slice(i * 4, i * 4 + 4); if (a < 9) return 0; const j = COLOURS.findIndex(c => Math.abs(c[0] - r) + Math.abs(c[1] - g) + Math.abs(c[2] - b) < 7); return j < 0 ? null : j + 1; };
+    const order = [...Array(25).keys()].sort((i, j) => Math.hypot(i % 5 - 2, (i / 5 | 0) - 2) - Math.hypot(j % 5 - 2, (j / 5 | 0) - 2));
+    for (const i of order) { const v = at(i); if (v !== null) return v; }
+    return null;
+  }
+  const radarImages = html => [...html.matchAll(/theImageNames\[\d+\] = "(\/radar\/IDR\d+[BCD]\.T\.(\d{12})\.png)"/g)].map(m => ({ path: m[1], t: stamp(m[2]) }));
+
+  // ---- rain at the exact spot ----
+  // Several gauges blended, closer ones counting for more
+  function blend(items) {
+    let n = 0, d = 0;
+    for (const x of items) if (x.v !== null) { const w = 1 / Math.max(0.3, x.km) ** 2; n += w * x.v; d += w; }
+    return d ? n / d : null;
+  }
+  const gaugeRain = (gauges, a, b) => blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, a, Math.max(a + 1, Math.min(b, g.lastRain))) })));
+  const clamp = (v, r) => Math.min(r[1], Math.max(r[0], v));
+  // The Bureau's daily rainfall map of Australia is a grid of numbers in a Unix .Z file. This unpacks it only as far as asked.
+  function unZ(bytes, done) {
+    const max = bytes[2] & 31, block = bytes[2] & 128, out = [], pre = new Uint16Array(1 << max), suf = new Uint8Array(1 << max), stack = [];
+    for (let i = 0; i < 256; i++) suf[i] = i;
+    let bits = 9, free = block ? 257 : 256, pos = 24, start = 24, old = -1, fin = 0;
+    const align = () => { const g = bits * 8, r = (pos - start) % g; if (r) pos += g - r; start = pos; }; // codes come in groups of eight
+    while (pos + bits <= bytes.length * 8) {
+      if (free > (1 << bits) - 1 && bits < max) { align(); bits++; continue; }
+      const k = pos >> 3, code = ((bytes[k] | bytes[k + 1] << 8 | bytes[k + 2] << 16) >>> (pos & 7)) & ((1 << bits) - 1); pos += bits;
+      if (code === 256 && block) { align(); bits = 9; free = 256; continue; } // table restarts; the next code fills the unused slot 256
+      if (old < 0) { old = fin = code; out.push(code); continue; }
+      let c = code; if (c >= free) { stack.push(fin); c = old; }
+      while (c >= 256) { stack.push(suf[c]); c = pre[c]; }
+      fin = suf[c]; stack.push(fin);
+      while (stack.length) { const b = stack.pop(); out.push(b); if (b === 10 && done(out)) return out; }
+      if (free < 1 << max) { pre[free] = old; suf[free] = fin; free++; }
+      old = code;
+    }
+    return out;
+  }
+  // Rain at a place from that map, blending the four grid points around it. Null off the map.
+  function gridRain(bytes, lat, lon) {
+    const r = (-10 - lat) / 0.05, c = (lon - 112) / 0.05, r0 = Math.floor(r), c0 = Math.floor(c);
+    if (r0 < 0 || r0 > 689 || c0 < 0 || c0 > 884) return null;
+    let lines = 0, from = 0;
+    const out = unZ(bytes, o => { lines++; if (lines === 6 + r0) from = o.length; return lines === 6 + r0 + 2; });
+    if (lines < 6 + r0 + 2) return null;
+    let text = ''; for (let i = from; i < out.length; i++) text += String.fromCharCode(out[i]);
+    const row = text.trim().split('\n').map(l => l.trim().split(/\s+/).slice(c0, c0 + 2).map(Number)), y = r - r0, x = c - c0;
+    if (row.length !== 2 || row.some(l => l.length !== 2 || l.some(v => !(v >= 0 && v < 5000)))) return null;
+    return Math.round(10 * ((row[0][0] * (1 - x) + row[0][1] * x) * (1 - y) + (row[1][0] * (1 - x) + row[1][1] * x) * y)) / 10;
+  }
+
+  // radar = {hour:{t,bin}, since:{t,bin}, days:[{t,bin}]}: last hour, since 9 am, and full days to 9 am.
+  // grid = {time: mm}: full days to 9 am from the daily map, for days the radar pictures don't reach.
+  // The radar says how much fell on the spot, as a range. The gauges pick the value inside that range and, when the
+  // window covers only part of a day, how much of the day's rain fell in that part. nine is the latest 9 am there.
+  const dayBin = (radar, t) => { const d = radar && radar.days.find(x => Math.abs(x.t - t) < 2 * H); return d && d.bin !== null ? d.bin : null; };
+  const dayGrid = (grid, t) => { const k = Object.keys(grid || {}).find(k => Math.abs(k - t) < 2 * H); return k === undefined ? null : grid[k]; };
+  // Full days the window touches that neither the radar nor the gauges' three days can supply
+  function daysMissing(radar, grid, nine, from) {
+    const out = []; for (let t = nine; t > from; t -= 24 * H) if (dayBin(radar, t) === null && dayGrid(grid, t) === null) out.push(t);
+    return out;
+  }
+  function spotRain(radar, gauges, hours, nine, grid) {
+    if (!hours) return null;
+    const live = !!(radar && radar.hour), end = live ? radar.hour.t : Math.max(0, ...gauges.map(g => g.lastRain)); if (!end) return null;
+    const from = end - hours * H;
+    const byGauge = () => { const v = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - hours * H, g.lastRain) }))); return v === null ? null : { mm: v, lo: v, hi: v, end, radar: false, map: false }; };
+    if (!live && hours <= 72) { const v = byGauge(); if (v) return v; }
+    let last = [0, 0], hour = 0;
+    if (live) {
+      last = levels(radar.hour.bin);
+      const g1 = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - H, g.lastRain) })));
+      hour = clamp(g1 === null ? (last[0] + last[1]) / 2 : g1, last);
+      if (hours === 1) return { mm: hour, lo: last[0], hi: last[1], end, radar: true, map: false };
+    }
+    if (!nine || end - nine > 25 * H) return byGauge();
+    let map = false; const parts = [];
+    if (end > nine) {
+      const since = live && radar.since && radar.since.t > nine ? radar.since : null, tail = since ? clamp((end - since.t) / H, [0, 1]) : Math.min(1, (end - nine) / H);
+      const base = since ? levels(since.bin) : [0, 0], ok = live && (since || end - nine <= 1.5 * H);
+      parts.push({ a: nine, b: end, r: ok ? [base[0] + tail * last[0], base[1] + tail * last[1]] : null });
+    }
+    for (let t = nine; t > from; t -= 24 * H) {
+      const bin = dayBin(radar, t), v = bin === null ? dayGrid(grid, t) : null; if (v !== null) map = true;
+      parts.push({ a: t - 24 * H, b: t, r: bin !== null ? levels(bin) : v !== null ? [v, v] : null });
+    }
+    let mm = 0, lo = 0, hi = 0;
+    for (const p of parts) {
+      const a = Math.max(p.a, from); if (a >= p.b) continue;
+      const whole = gaugeRain(gauges, p.a, p.b), part = gaugeRain(gauges, a, p.b);
+      if (!p.r) { if (part === null) return byGauge(); mm += part; lo += part; hi += part; continue; }
+      const f = whole !== null && part !== null && whole >= 0.2 ? Math.min(1, part / whole) : (p.b - a) / (p.b - p.a);
+      mm += f * clamp(whole === null ? (p.r[0] + p.r[1]) / 2 : whole, p.r); lo += f * p.r[0]; hi += f * p.r[1];
+    }
+    return { mm: Math.max(mm, hour), lo: Math.max(lo, last[0]), hi: Math.max(hi, last[1]), end, radar: live, map };
+  }
+  // Temperature at the spot: each gauge's reading, shifted by the difference a weather model gives between the
+  // gauge and the spot (height, distance from the sea), then blended. model[0] is the spot, model[i+1] is gauge i.
+  function spotTemps(gauges, model) {
+    const g0 = gauges[0]; if (!g0) return [];
+    const at = (s, t) => { for (let i = 1; i < s.length; i++) if (s[i][0] >= t && s[i - 1][0] <= t) return s[i - 1][1] + (s[i][1] - s[i - 1][1]) * (t - s[i - 1][0]) / (s[i][0] - s[i - 1][0]); return null; };
+    return g0.temps.map(([t]) => [t, blend(gauges.map((g, i) => {
+      const v = tempAt(g.temps, t, 20 * 60e3), a = model ? at(model[0], t) : null, b = model && model[i + 1] ? at(model[i + 1], t) : null;
+      return { km: g.km, v: v === null ? null : a !== null && b !== null ? v + a - b : v };
+    }))]).filter(x => x[1] !== null);
+  }
+
+  // ---- accuracy ----
+  // Gauge readings as {hourEnd: [mm, °C]}
+  function hourly(gauge) {
+    const o = {}; if (!gauge.temps.length && !gauge.rain.length) return o;
+    const ts = gauge.temps.map(x => x[0]).concat(gauge.rain.map(x => x.b));
+    for (let t = Math.ceil(Math.min(...ts) / H) * H; t <= Math.max(...ts); t += H) {
+      const r = rainIn(gauge.rain, t - H, t), c = tempAt(gauge.temps, t, 20 * 60e3);
+      if (r !== null || c !== null) o[t] = [r === null ? null : Math.round(r * 100) / 100, c];
+    }
+    return o;
+  }
+  // Compares day-ahead forecasts with what the gauge measured. Rain is judged in 3-hour blocks so a
+  // shower arriving an hour early isn't counted as two mistakes. Needs at least 24 matched hours.
+  function score(pred, obs) {
+    const blocks = {}; let n = 0, tn = 0, te = 0;
+    for (const k in obs) {
+      const o = obs[k], f = pred[k]; if (!f) continue;
+      if (o[0] !== null && f[0] !== null) {
+        const b = Math.floor((k - H) / (3 * H)), x = blocks[b] || (blocks[b] = [0, 0, 0]);
+        x[0] += o[0]; x[1] += f[0]; x[2]++; n++;
+      }
+      if (o[1] !== null && f[1] !== null) { te += Math.abs(o[1] - f[1]); tn++; }
+    }
+    const full = Object.values(blocks).filter(b => b[2] === 3);
+    if (full.length < 8 || tn < 24) return null;
+    let err = 0, tot = 0, hit = 0;
+    for (const [o, f] of full) { err += Math.abs(o - f); tot += o + f; if ((o >= 0.2) === (f >= 0.2)) hit++; }
+    const tErr = te / tn, rainScore = 1 - err / (tot + 3), tempScore = Math.max(0, 1 - tErr / 6);
+    return { score: Math.round(100 * (0.7 * rainScore + 0.3 * tempScore)), exact: 0.7 * rainScore + 0.3 * tempScore,
+      rainErr: err / full.length, tempErr: tErr, hit: hit / full.length, hours: n, wet: full.some(b => b[0] >= 0.2) };
+  }
+  // With no gauge to check against, use the middle value of every source's latest estimate for each past hour.
+  function middle(sources, from, to) {
+    const med = v => { if (v.length < 3) return null; v.sort((x, y) => x - y); const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+    const o = {}, use = sources.filter(s => !s.noPast);
+    for (let t = Math.ceil(from / H) * H; t <= to; t += H) {
+      const r = med(use.map(s => rainIn(s.rain, t - H, t)).filter(x => x !== null)), c = med(use.map(s => tempAt(s.temps, t)).filter(x => x !== null));
+      if (r !== null || c !== null) o[t] = [r, c];
+    }
+    return o;
+  }
+  const rank = list => list.slice().sort((x, y) => (y.acc ? y.acc.exact : -1) - (x.acc ? x.acc.exact : -1));
+  // Keep a day-ahead note of forecasts from sources with no public archive, so they can be scored later.
+  function note(log, src, now) {
+    const o = log[src.id] || (log[src.id] = {});
+    for (let t = Math.ceil(now / H) * H + 6 * H; t <= now + 30 * H; t += H) {
+      const lead = (t - now) / H, old = o[t];
+      if (old && Math.abs(old[2] - 24) <= Math.abs(lead - 24)) continue;
+      const r = rainIn(src.rain, t - H, t), c = tempAt(src.temps, t);
+      if (r !== null || c !== null) o[t] = [r, c, Math.round(lead)];
+    }
+    return log;
+  }
+  function prune(o, before) { for (const k in o) if (+k < before) delete o[k]; return o; }
+  // Highest chance of rain in any one hour of the window
+  function chanceIn(src, from, to) {
+    const v = src.chance.filter(c => c[0] > from && c[0] - H < to).map(c => c[1]);
+    return v.length ? Math.max(...v) : null;
+  }
+  const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
+
+  g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, pixel, readBin, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
+    parseBomHourly, parseMetNo, parseWttr, hourly, middle, score, rank, note, prune, chanceIn, mm };
+  if (typeof module !== 'undefined') module.exports = g.Core;
+})(typeof window !== 'undefined' ? window : globalThis);

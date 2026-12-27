@@ -1,0 +1,53 @@
+// Run: node test/core.js
+const C = require('../app/assets/core.js'), assert = require('assert'), H = C.H;
+const near = (a, b) => assert(Math.abs(a - b) < 1e-9, a + ' vs ' + b);
+// partial hours and gaps
+const s = [{ a: 0, b: H, mm: 2 }, { a: H, b: 2 * H, mm: 4 }];
+near(C.rainIn(s, H / 2, 2 * H), 5); assert.equal(C.rainIn(s, 0, 3 * H), null);
+// 9 am reset: the 9:00 reading still belongs to the old day
+const row = (l, c, t) => { const u = new Date(Date.UTC(+l.slice(0, 4), l.slice(4, 6) - 1, +l.slice(6, 8), +l.slice(8, 10), +l.slice(10, 12)) - 10 * H); return { aifstime_local: l + '00', aifstime_utc: u.toISOString().replace(/\D/g, '').slice(0, 14), rain_trace: c, air_temp: t, apparent_t: t }; };
+const g = C.parseGauge({ observations: { data: [row('202612270930', '0.4', 25), row('202612270900', '12.0', 24), row('202612270830', '10.0', 24), row('202612270800', '10.0', 23), row('202612270730', '-', 23)] } });
+assert.deepEqual(g.rain.map(r => r.mm), [0, 2, 0.4]);
+near(C.rainIn(g.rain, g.lastRain - H, g.lastRain), 2.4);
+// reset to a higher number than before 9 am must not be treated as a difference
+const g2 = C.parseGauge({ observations: { data: [row('202612270900', '1.0', 24), row('202612270930', '5.0', 24)] } });
+assert.deepEqual(g2.rain.map(r => r.mm), [5]);
+assert.equal(C.geohash(-27.4698, 153.0251, 6), 'r7hgdp');
+assert.deepEqual(C.states(-27.47, 153.03), ['Q']); assert.deepEqual(C.states(-28.17, 153.54), ['Q', 'N']); assert.deepEqual(C.states(51.5, 0), []);
+// single-model answers have no suffix, and null is not zero
+const om = C.parseOpenMeteo({ hourly: { time: [3600, 7200], precipitation: [1, null], temperature_2m: [20, 21] } }, ['gfs_seamless'])[0];
+assert.equal(om.rain.length, 1); assert.equal(om.temps.length, 2);
+// 1-hour then 6-hour blocks must not overlap
+const mn = C.parseMetNo({ properties: { timeseries: [['2026-12-27T00:00:00Z', 1, 9], ['2026-12-27T01:00:00Z', null, 6], ['2026-12-27T06:00:00Z', null, 5], ['2026-12-27T07:00:00Z', null, 3]].map(([time, a, b]) => ({ time, data: { instant: { details: { air_temperature: 20 } }, ...(a !== null && { next_1_hours: { details: { precipitation_amount: a } } }), next_6_hours: { details: { precipitation_amount: b } } } })) } });
+assert.deepEqual(mn.rain.map(r => r.mm), [1, 6, 3]);
+// a perfect forecast scores 100 and beats a wrong one; too little data gives no score
+const obs = {}, wrong = {}; for (let i = 1; i <= 72; i++) { obs[i * H] = [i % 9 ? 0 : 3, 25]; wrong[i * H] = [i % 7 ? 0 : 6, 28]; }
+assert.equal(C.score(obs, obs).score, 100); assert(C.score(wrong, obs).score < 60);
+assert.equal(C.score({ [H]: [0, 25] }, obs), null);
+assert.deepEqual(C.rank([{ id: 1 }, { id: 2, acc: { exact: .5 } }, { id: 3, acc: { exact: .9 } }]).map(x => x.id), [3, 2, 1]);
+// radar: known colours, captions skipped, and places on the picture
+const px = (...c) => c.concat(Array(25 - c.length).fill([192, 192, 192, 255])).flat(), mid = c => { const a = Array(25).fill([255, 255, 255, 0]); a[12] = c; return a.flat(); };
+assert.equal(C.readBin(mid([127, 178, 255, 255])), 4); assert.equal(C.readBin(mid([192, 192, 192, 255])), 0); assert.equal(C.readBin(px()), null);
+const bne = C.radarsNear(-27.47, 153.03)[0]; assert.equal(bne.id, '66'); assert.deepEqual(C.pixel(bne, bne.lat, bne.lon), [256, 256]);
+const north = C.pixel(bne, bne.lat + 0.4497, bne.lon); assert(north[0] === 256 && Math.abs(north[1] - 156) <= 1);
+// rain at the spot: the gauge picks the value inside the radar's range, and part days follow the gauge's timing
+const nine = Date.UTC(2026, 11, 26, 23), hoursTo = (e, n, f) => Array.from({ length: n }, (_, i) => ({ a: e - (n - i) * H, b: e - (n - i - 1) * H, mm: f(e - (n - i - 1) * H) }));
+const end = nine + 8 * H, G = [{ km: 5, lastRain: end, rain: hoursTo(end, 80, t => t === end ? 2 : t === nine - H ? 4 : 0) }];
+const rad = { hour: { t: end, bin: 3 }, since: { t: end, bin: 3 }, days: [{ t: nine, bin: 4 }, { t: nine - 24 * H, bin: 0 }, { t: nine - 48 * H, bin: 0 }, { t: nine - 72 * H, bin: null }] };
+assert.deepEqual([C.spotRain(rad, G, 1, nine).mm, C.spotRain(rad, G, 1, nine).lo], [5, 5]);
+near(C.spotRain(rad, G, 24, nine).mm, 15); assert.equal(C.spotRain(rad, G, 8, nine).mm, 5); near(C.spotRain(rad, G, 72, nine).mm, 15);
+assert.equal(C.spotRain(null, G, 24).mm, 6); assert.equal(C.spotRain(null, G, 24).radar, false); assert.equal(C.spotRain(null, [], 24), null);
+assert.equal(C.spotRain({ ...rad, hour: null }, G, 24, nine).radar, false);
+// 30 days: the daily map fills the days the radar doesn't reach, and a missing day gives no total
+const grid = {}; for (let k = 3; k < 31; k++) grid[nine - k * 24 * H] = 1;
+assert.deepEqual(C.daysMissing(rad, {}, nine, nine - 120 * H), [nine - 72 * H, nine - 96 * H]);
+const month = C.spotRain(rad, G, 720, nine, grid); assert(month.map); near(month.mm, 15 + 26 + 16 / 24);
+assert.equal(C.spotRain(rad, G, 720, nine, {}), null); assert.equal(C.spotRain(rad, G, 0, nine, grid), null);
+near(C.spotRain(null, G, 720, nine, Object.assign({ [nine]: 4, [nine - 24 * H]: 0, [nine - 48 * H]: 0 }, grid)).mm, 2 + 4 + 26 + 16 / 24);
+// the .Z reader and the map lookup: value rises 1 mm per row and 0.1 mm per column
+const Z = require('./z.js'), row9 = r => ' ' + Array.from({ length: 886 }, (_, c) => (r + c / 10).toFixed(1)).join(' ') + '\n';
+const file = Z('ncols 886\nnrows 691\nxllcenter 112.0000\nyllcenter -44.5000\ncellsize 0.0500\nnodata_value 99999.90\n' + Array.from({ length: 8 }, (_, r) => row9(r)).join(''));
+near(C.gridRain(file, -10.1, 113), 4); near(C.gridRain(file, -10.125, 113), 4.5); assert.equal(C.gridRain(file, 5, 113), null); assert.equal(C.gridRain(file, -20, 113), null);
+// temperature carried from a gauge to a spot the model says is 2 degrees cooler
+const flat = v => [[0, v], [10 * H, v]]; near(C.spotTemps([{ km: 5, temps: [[H, 25]] }], [flat(20), flat(22)])[0][1], 23);
+console.log('all passed');
