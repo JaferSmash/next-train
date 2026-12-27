@@ -77,7 +77,7 @@ function answer(u) {
     assert.equal(await p.getAttribute('#pastSeg [data-h="1"]', 'aria-pressed'), 'true');
     assert.match(await T('#dayPick'), /27 Nov/); await p.click('#dayPick'); await p.click('#dayClear'); assert.equal(await T('#days'), '');
     await p.click('#favs button'); await p.waitForTimeout(400); assert.match(await T('#pastSub'), /2 days/);
-    assert(await p.isVisible('#tempChart svg')); await p.hover('#tempChart svg'); assert.match(await T('#tempChart .read'), /: \d+°/); await p.screenshot({ path: `${out}/${name}-chart.png`, fullPage: true });
+    assert(await p.isVisible('#rainChart svg')); await p.hover('#rainChart svg'); assert.match(await T('#rainChart .read'), /hour to .*(mm|no rain data)/); assert(await p.isVisible('#tempChart svg')); await p.hover('#tempChart svg'); assert.match(await T('#tempChart .read'), /: \d+°/); await p.screenshot({ path: `${out}/${name}-chart.png`, fullPage: true });
     for (const w of ['past', 'next']) { await p.click(`#${w}Big`); await p.hover(`#${w}Chart svg`); assert.match(await T(`#${w}Chart .read`), /mm|no rain data/); await p.screenshot({ path: `${out}/${name}-${w}chart.png` }); await p.click(`#${w}Page [data-close]`); }
     await p.click('#tNow'); await p.click('#tempList summary'); assert(await p.isVisible('#tempList td')); await p.evaluate(() => onShow()); assert(await p.isVisible('#tempList td'), 'list stays open'); await p.screenshot({ path: `${out}/${name}-temp.png` }); await p.click('#tempPage [data-close]');
     await p.screenshot({ path: `${out}/${name}-2.png`, fullPage: true });

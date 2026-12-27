@@ -8,7 +8,7 @@ A small, ad-free Android weather app: how much it rained, how much it will rain,
 - Rain in the last 1 hour, 24 hours or any time up to 30 days at your exact spot, from Bureau of Meteorology rain radar (squares of about 500 m) and the gauges around you.
 - Rain expected in the next 1 hour, 8 hours or any time up to 7 days.
 - Rain between two days, from 30 days ago to 7 days ahead, day by day. Days run from midnight to midnight.
-- Temperature now, today's low and high so far, and what's still to come, with a chart of 24 hours either side of now. The rain chart is behind the two rain numbers.
+- Temperature now, today's low and high so far, and what's still to come, with a chart of 24 hours either side of now. Rain has the same chart.
 - Compares up to 11 sources on their own page, the local forecast first and the rest by accuracy. Tap any number for the details behind it.
 - Location from GPS, a place search or coordinates. Settings are saved. A favourite saves a location with its rain times.
 

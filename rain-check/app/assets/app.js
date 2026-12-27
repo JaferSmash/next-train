@@ -375,7 +375,7 @@
     charts(T, g && { temps: g.temps, rainAt: (a, b) => C.blend(D.gauges.map(x => ({ km: x.km, v: C.rainIn(x.rain, a, b) }))) }, top);
   }
 
-  // 24 hours back, 24 hours ahead: temperature on the main screen, rain behind the two rain numbers. Touch one to read an hour.
+  // 24 hours back, 24 hours ahead: temperature and rain on the main screen, rain again with an hourly list behind the two rain numbers. Touch one to read an hour.
   function charts(T, g, top) {
     const h0 = Math.floor(T / H) * H, a = h0 - 23 * H, rows = [];
     for (let t = a; t <= h0 + 24 * H; t += H) {
@@ -411,10 +411,11 @@
       if (!r.r) return ''; const h = Math.max(1.5, 100 - yr(r.r)), q = Math.min(2, h, bw / 2), x = X(i) - bw / 2;
       return `<path d="M${x} 100V${100 - h + q}q0 ${-q} ${q} ${-q}h${bw - 2 * q}q${q} 0 ${q} ${q}V100z" fill="var(${r.past ? '--rain' : '--rain2'})"/>`;
     }).join('');
-    const rain = !rs.length ? '' : '<div class="chartTitle">Rain each hour, mm <span class="small">24 hours either side of now</span></div>' +
+    const rain = measured => !rs.length ? '' : '<div class="chartTitle">Rain each hour, mm <span class="small">24 hours either side of now</span></div>' +
       svg('Rain each hour', grid(0, 100) + grid(max / 2, yr(max / 2)) + grid(max, yr(max)) + bars) +
-      `<div class="key small"><span><i style="background:var(--rain)"></i>${g ? 'From gauges around you' : 'Estimated'}</span><span><i style="background:var(--rain2)"></i>Forecast</span></div>` + hint + list('Rain', r => r.r === null ? '–' : C.mm(r.r) + ' mm');
-    for (const id of ['pastChart', 'nextChart']) show(id, rain, rainText, ', hour to ');
+      `<div class="key small"><span><i style="background:var(--rain)"></i>${g ? measured : 'Estimated'}</span><span><i style="background:var(--rain2)"></i>Forecast</span></div>` + hint;
+    show('rainChart', rain('Measured'), rainText, ', hour to ');
+    for (const id of ['pastChart', 'nextChart']) show(id, rs.length ? rain('From gauges around you') + list('Rain', r => r.r === null ? '–' : C.mm(r.r) + ' mm') : '', rainText, ', hour to ');
 
     const lo = Math.floor((Math.min(...cs) - 1) / 5) * 5, hi = Math.ceil((Math.max(...cs) + 1) / 5) * 5, yt = v => 100 - 84 * (v - lo) / (hi - lo);
     const path = f => { let up = false, d = ''; rows.forEach((r, i) => { if (r.c === null || !f(i)) { up = false; return; } d += (up ? 'L' : 'M') + X(i).toFixed(1) + ' ' + yt(r.c).toFixed(1); up = true; }); return d; };
