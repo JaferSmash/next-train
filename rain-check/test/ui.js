@@ -47,13 +47,17 @@ function answer(u) {
     await p.evaluate(() => { no = 0; oldPhone = true; onShow(); }); assert.equal(await T('#updGo'), 'Update');
     await p.click('#place'); await p.click('#useGps'); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent));
     assert.match(await T('#pastSub'), /At your spot, in the 24 hours.*about \d+ to \d+ mm on the 500 m square/); console.log('24h', await T('#pastBig'), '| next', await T('#nextBig'), await T('#nextSub'));
-    assert.match(await T('.src'), /^\s*1\s*ECMWF/);
+    assert.match(await T('.src'), /^\s*1\s*Bureau of Meteorology/); assert.match(await p.locator('.src').nth(1).textContent(), /^\s*2\s*ECMWF/); assert.match(await T('#nextSub'), /your local forecast/);
+    await p.locator('#updGo').evaluate(e => { e.closest('#upd').hidden = true; }); await p.screenshot({ path: `${out}/${name}-main.png`, fullPage: true });
+    { const seen = await p.innerText('main'); assert(!/gauge|radar|ECMWF|Bureau|Score/i.test(seen), 'main screen is plain'); }
+    await p.click('#pastBig'); assert(await p.isVisible('#pastSub')); assert(!await p.isVisible('#gauges')); await p.screenshot({ path: `${out}/${name}-pastpage.png` }); await p.click('#gaugeBox summary'); assert(await p.isVisible('#gauges')); assert.equal(await p.evaluate(() => onBack()), true); assert(!await p.isVisible('#pastSub'));
+    await p.click('#nextBig'); await p.click('#nextPage [data-open]'); await p.click('.src summary'); assert(await p.isVisible('.src .vals')); await p.screenshot({ path: `${out}/${name}-src.png` }); await p.evaluate(() => { onShow(); }); assert(await p.isVisible('.src .vals'), 'stays open after a redraw'); await p.click('.src summary'); await p.evaluate(() => onBack()); assert(await p.isVisible('#nextSub')); await p.click('#nextPage [data-close]'); assert.equal(await p.evaluate(() => onBack()), false);
     await p.click('#pastSeg [data-h=c]'); await p.fill('#pastCus input', '48'); await p.press('#pastCus input', 'Enter'); await p.waitForTimeout(30); assert.match(await T('#pastSub'), /2 days/);
-    { const s = await T('#sources'); assert.match(s, /Bureau of MeteorologyX?\s*Official, for Brisbane, .* away/); assert.match(s, /Rest of today: 10% chance of rain\. Shower or two\./); assert.match(s, /Monday: 1 to 5 mm, 60% chance/); assert(!/Didn't answer: .*Bureau/.test(s)); await p.locator('.src', { hasText: 'Bureau' }).screenshot({ path: `${out}/${name}-bom.png` }); }
+    { const s = await T('#sources'); assert.match(s, /Official, for Brisbane, .* away/); assert.match(s, /Rest of today: 10% chance of rain\. Shower or two\./); assert.match(s, /Monday: 1 to 5 mm, 60% chance/); assert(!/Didn't answer: .*Bureau/.test(s)); }
     const box = async w => (await p.inputValue(`#${w}Cus input`)) + ' ' + (await p.innerText(`#${w}Cus .custom span`)).split(',')[0], type = async (w, v) => { await p.fill(`#${w}Cus input`, v); await p.press(`#${w}Cus input`, 'Enter'); await p.waitForTimeout(30); };
     assert.equal(await box('past'), '2 days'); await type('past', '99'); assert.equal(await box('past'), '30 days'); await type('past', '1'); assert.equal(await box('past'), '24 hours');
     await type('past', '9999'); assert.equal(await box('past'), '30 days'); await type('past', '29'); await p.click('#pastCus [data-d="168"]'); assert.equal(await box('past'), '30 days'); await type('past', '2'); await p.click('#pastCus [data-d="4"]'); assert.equal(await box('past'), '2 days 4 h'); assert.match(await T('#pastSub'), /2 days 4 hours/); await p.screenshot({ path: `${out}/${name}-box.png` });
-    await p.click('#pastCus .clr'); assert.match(await T('#pastSub'), /Tap a button/);
+    await p.click('#pastCus .clr'); assert.match(await T('#pastMsg'), /Tap a button/);
     for (const d of [4, 8, 24, 168, 168, 168, 168]) await p.click(`#pastCus [data-d="${d}"]`); assert.equal(await box('past'), '29 days 12 h');
     await p.click('#pastCus [data-d="24"]'); assert.equal(await box('past'), '30 days');
     await p.waitForFunction(() => /At your spot, in the 30 days/.test(document.getElementById('pastSub').textContent), null, { timeout: 20000 });
@@ -63,9 +67,9 @@ function answer(u) {
     await type('past', '2'); assert.match(await T('#pastSub'), /in the 2 days/);
     await p.click('#pastCus [data-d="-24"]'); assert.equal(await box('past'), '24 hours'); await p.click('#pastCus [data-d="-168"]'); assert.equal(await box('past'), '0 hours'); await type('past', '48'); await p.screenshot({ path: `${out}/${name}-minus.png` });
     maps.length = 0; await p.click('#dayPick'); await p.screenshot({ path: `${out}/${name}-cal0.png` }); await p.click('[data-k="2026-12-30"]'); await p.click('[data-k="2026-12-05"]'); await p.screenshot({ path: `${out}/${name}-cal.png` }); assert(await p.isDisabled('[data-k="2026-11-26"]')); assert(await p.isEnabled('[data-k="2027-01-03"]')); assert(await p.isDisabled('[data-k="2027-01-04"]'));
-    await p.click('#dayShow'); await p.waitForFunction(() => /so far and .* forecast/.test(document.getElementById('days').textContent)); assert.equal(await p.locator('#days .ln').count(), 26); console.log((await p.innerText('#days')).slice(0, 330).replace(/\n/g, ' '));
-    await p.locator('#dayPick').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/${name}-days.png` });
-    await p.click('#dayPick'); await p.click('[data-k="2026-11-27"]'); await p.click('#dayShow'); await p.waitForFunction(() => /1/.test(document.querySelector('#days .big').textContent)); assert(!/estimates/.test(await T('#days'))); console.log('first day', await T('#days'));
+    await p.click('#dayShow'); await p.waitForFunction(() => /so far and .* forecast/.test(document.getElementById('days').textContent)); assert.equal(await p.locator('#days .ln').count(), 26); await p.click('#daysBig'); console.log((await p.innerText('#days')).slice(0, 330).replace(/\n/g, ' '));
+    await p.screenshot({ path: `${out}/${name}-days.png` }); await p.click('#daysPage [data-close]');
+    await p.click('#dayPick'); await p.click('[data-k="2026-11-27"]'); await p.click('#dayShow'); await p.waitForFunction(() => /1/.test(document.querySelector('#daysBig').textContent)); assert(!/estimates/.test(await T('#days'))); console.log('first day', await T('#days'));
     await p.click('#nextSeg [data-h=c]'); await type('next', '500'); assert.equal(await box('next'), '7 days'); await type('next', '1'); await p.click('#nextCus [data-d="1"]'); assert.match(await T('.src .vals'), /Next 25 h/);
     await p.click('#place'); await p.fill('#favName', 'Home'); await p.click('#favAdd'); await p.screenshot({ path: `${out}/${name}-1.png` });
     await p.click('#locClose'); await p.click('#pastSeg [data-h="1"]');
@@ -73,7 +77,7 @@ function answer(u) {
     assert.equal(await p.getAttribute('#pastSeg [data-h="1"]', 'aria-pressed'), 'true');
     assert.match(await T('#dayPick'), /27 Nov/); await p.click('#dayPick'); await p.click('#dayClear'); assert.equal(await T('#days'), '');
     await p.click('#favs button'); await p.waitForTimeout(400); assert.match(await T('#pastSub'), /2 days/);
-    await p.hover('#cRain'); assert.match(await T('#read'), /hour to/);
+    await p.click('#tNow'); await p.hover('#cRain'); assert.match(await T('#read'), /hour to/); await p.screenshot({ path: `${out}/${name}-temp.png` }); await p.click('#tempPage [data-close]');
     await p.screenshot({ path: `${out}/${name}-2.png`, fullPage: true });
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll');
     await p.click('#place'); await p.fill('#q', 'brisb'); await p.waitForSelector('.hit'); await p.click('.hit'); await p.waitForTimeout(400); assert.equal(await T('#pName'), 'Brisbane');
@@ -82,7 +86,7 @@ function answer(u) {
     mode = 'nogauge'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#rankNote'), /weaker check/); assert.match(await T('#pastSub'), /Estimated by/); assert.match(await T('#sources'), /Bureau rain gauges \(HTTP 403\)/); assert.match(await T('#nextSub'), /closest to the other/);
     await p.screenshot({ path: `${out}/${name}-3.png` });
     mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
-    mode = 'noradar'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#pastSub'), /Worked out for your spot from the gauges below/); mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
+    mode = 'noradar'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#pastSub'), /Worked out for your spot from the rain gauges around you/); mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
     mode = 'down'; await p.click('#refresh'); await p.waitForTimeout(400); assert.match(await T('#msg'), /These numbers are from/); assert.match(await T('#pastSub'), /At your spot/);
     assert.deepEqual(errs, []); await p.close();
   }

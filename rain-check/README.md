@@ -9,16 +9,18 @@ A small, ad-free Android weather app: how much it rained, how much it will rain,
 - Rain expected in the next 1 hour, 8 hours or any time up to 7 days.
 - Rain between two days, from 30 days ago to 7 days ahead, day by day. Days run from midnight to midnight.
 - Temperature now, today's low and high so far, and what's still to come.
-- Compares up to 11 sources and lists the most accurate first.
+- Compares up to 11 sources on their own page, the local forecast first and the rest by accuracy. Tap any number for the details behind it.
 - Location from GPS, a place search or coordinates. Settings are saved. A favourite saves a location with its rain times.
 
 ## How rain at your spot is worked out
 The Bureau's rainfall radar pictures give a range, such as 1 to 5 mm, for the square you're in. The app blends the gauges around you, closer ones counting for more, to pick a value inside that range, and uses their timing when the window covers part of a day. The legend labels only some of the range steps; the ones between are estimates checked against gauge totals. The radar pictures go back 7 days. Older days come from the Bureau's daily rainfall map (5 km squares), about 3 MB the first time you look back 30 days at a place. Outside radar cover (about 120 km from 31 radars) it uses the blended gauges alone. Temperature blends the stations around you, adjusted for the difference a weather model gives between each station and your spot.
 
 ## How sources are ranked
+The Bureau of Meteorology's forecast comes first. It loses that place only if at least 10 days of checks, some with rain, show another source scoring at least 10 points better. The other sources go by score:
+
 Each source's forecast from a day earlier is compared with what the nearest gauge then measured. Rain, judged in 3-hour blocks, counts for 70 points and temperature for 30. Readings are kept on the phone for 30 days, so the ranking gets steadier with use. Sources with no public archive are scored from forecasts the app saves when it's opened. If no gauge answers, sources are compared with the middle of all the estimates instead, and the app says so.
 
-The Bureau's official forecast comes from its daily town forecasts, for the nearest of 656 towns. It gives one range a day, so the app uses the middle and spreads it over the day. `app/assets/places.js` lists the towns; their coordinates were looked up by name with Open-Meteo's place search and the Bureau's station list.
+The Bureau's official forecast comes from its daily town forecasts, for the nearest of 656 towns. It gives one range a day, so the app uses the middle, and the other sources decide which hours it falls in. `app/assets/places.js` lists the towns; their coordinates were looked up by name with Open-Meteo's place search and the Bureau's station list.
 
 ## How it's built
 - `app/assets/core.js` has the weather maths, `app.js` the screens. `app/src/` is a thin Java wrapper for location, downloads and updates.

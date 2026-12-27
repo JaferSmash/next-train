@@ -27,6 +27,9 @@ section{padding:18px 16px;border-top:1px solid var(--line)}
 h2{font-size:18px;margin:0 0 8px}
 .big{font-size:60px;line-height:1.05;font-weight:800;letter-spacing:-1.5px;margin:10px 0 4px}
 .big i{font-style:normal;font-size:24px;letter-spacing:0;font-weight:700;margin-left:5px}
+.num{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;margin-top:6px;padding:0;border:0;background:none;text-align:left}
+.num .more{font-size:14px;font-weight:400;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+.gap{margin-top:18px!important}section .wide{width:100%}
 .seg{display:flex;gap:8px}
 .seg button{flex:1;padding:0 6px}
 .seg button.on{background:var(--btn);border-color:var(--btn);color:#fff}
@@ -49,8 +52,8 @@ details{margin-top:10px}summary{min-height:44px;padding:10px 0;font-weight:600;c
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{text-align:right;padding:6px 0 6px 8px;border-top:1px solid var(--line)}th{font-size:13px;color:var(--mute);font-weight:600;vertical-align:bottom}
 th:first-child,td:first-child{text-align:left;padding-left:0}
-.src{padding:12px 0;border-top:1px solid var(--line)}
-.srcTop{display:flex;gap:10px;align-items:baseline}
+.src{margin:0;padding:10px 0;border-top:1px solid var(--line)}
+.srcTop{display:flex;gap:10px;align-items:baseline;min-height:0;padding:4px 0;list-style:none}.srcTop::-webkit-details-marker{display:none}
 .srcTop .n{width:24px;font-weight:800;font-size:18px}.srcTop .nm{flex:1;font-weight:700}
 .srcTop .sc{font-weight:800;white-space:nowrap}
 .srcIn{padding-left:34px}
@@ -88,31 +91,27 @@ h3{font-size:16px;margin:24px 0 6px}
 <section>
   <h2>How much it rained</h2>
   <div class="seg" id="pastSeg"></div><div id="pastCus"></div>
-  <div class="big" id="pastBig"></div><div id="pastSub"></div>
-  <div class="lines" id="gauges"></div>
+  <button class="num" data-open="pastPage"><span class="big" id="pastBig"></span><span class="more" aria-hidden="true">Details</span></button>
+  <div id="pastMsg" class="small"></div>
 </section>
 <section>
   <h2>How much it will rain</h2>
   <div class="seg" id="nextSeg"></div><div id="nextCus"></div>
-  <div class="big" id="nextBig"></div><div id="nextSub"></div>
+  <button class="num" data-open="nextPage"><span class="big" id="nextBig"></span><span class="more" aria-hidden="true">Details</span></button>
+  <div id="nextMsg" class="small"></div>
 </section>
 <section>
   <h2>Rain between two days</h2>
   <button id="dayPick" class="wide"></button>
-  <div id="days"></div>
+  <div id="daysMore" hidden><button class="num" data-open="daysPage"><span class="big" id="daysBig"></span><span class="more" aria-hidden="true">Details</span></button><div id="daysMsg" class="small"></div></div>
 </section>
 <section>
   <h2>How hot it is</h2>
-  <div class="big" id="tNow"></div><div id="tSub"></div>
+  <button class="num" data-open="tempPage"><span class="big" id="tNow"></span><span class="more" aria-hidden="true">Details</span></button>
+  <div id="tMsg" class="small"></div>
   <div class="temps" id="temps"></div>
-  <div id="charts"></div>
 </section>
-<section>
-  <h2>Sources, most accurate first</h2>
-  <div class="small" id="rankNote"></div>
-  <div id="sources"></div>
-</section>
-<section class="small">Rain gauges and official forecast: Bureau of Meteorology. Weather models: Open-Meteo.com (CC BY 4.0). Also MET Norway and World Weather Online via wttr.in. For everyday use, not for safety decisions. Check bom.gov.au for warnings.</section>
+<section><button class="wide" data-open="srcPage">Sources</button></section>
 </main>
 <div id="locPage" class="page"><div class="in">
   <div class="top"><h2>Location</h2><button id="locClose">Done</button></div>
@@ -124,6 +123,33 @@ h3{font-size:16px;margin:24px 0 6px}
   <div class="small">A favourite saves the location together with your rain times.</div>
   <div id="favList"></div>
   <div style="display:flex;gap:8px;margin-top:12px"><input type="text" id="favName" aria-label="Name for this favourite" placeholder="Name"><button id="favAdd">Save current</button></div>
+</div></div>
+<div id="pastPage" class="page info"><div class="in">
+  <div class="top"><h2>How much it rained</h2><button data-close>Back</button></div>
+  <div id="pastSub"></div>
+  <details id="gaugeBox"><summary>Rain gauges around you</summary><div class="lines" id="gauges"></div></details>
+</div></div>
+<div id="nextPage" class="page info"><div class="in">
+  <div class="top"><h2>How much it will rain</h2><button data-close>Back</button></div>
+  <div id="nextSub"></div>
+  <button class="wide gap" data-open="srcPage">Compare all sources</button>
+</div></div>
+<div id="daysPage" class="page info"><div class="in">
+  <div class="top"><h2><span id="daysTitle"></span></h2><button data-close>Back</button></div>
+  <div id="days"></div>
+</div></div>
+<div id="tempPage" class="page info"><div class="in">
+  <div class="top"><h2>How hot it is</h2><button data-close>Back</button></div>
+  <div id="tSub"></div>
+  <div id="tTimes" class="small"></div>
+  <div id="charts"></div>
+</div></div>
+<div id="srcPage" class="page info"><div class="in">
+  <div class="top"><h2>Sources</h2><button data-close>Back</button></div>
+  <div id="srcHead"></div>
+  <div id="sources"></div>
+  <details><summary>How the order is worked out</summary><div class="small" id="rankNote"></div></details>
+  <p class="small">Rain gauges, radar and official forecast: Bureau of Meteorology. Weather models: Open-Meteo.com (CC BY 4.0). Also MET Norway and World Weather Online via wttr.in. For everyday use, not for safety decisions. Check bom.gov.au for warnings.</p>
 </div></div>
 <div id="dayPage" class="page"><div class="in">
   <div class="top"><h2>Choose days</h2><button id="dayClose">Cancel</button></div>

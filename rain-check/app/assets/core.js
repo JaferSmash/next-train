@@ -118,7 +118,7 @@
       if (mm !== null) rain.push({ a: t, b: t + H, mm });
       if (num(k.chance) !== null) chance.push([t + H, num(k.chance)]);
     }
-    return { id: 'bom', name: 'Bureau of Meteorology', note: 'Official Australian forecast', rain, temps, chance };
+    return { id: 'bom', name: 'Bureau of Meteorology', note: 'Official Australian forecast', local: true, rain, temps, chance };
   }
   // The Bureau's daily town forecast. It gives a range for each day, such as 0 to 4 mm; this takes the middle and spreads it
   // over the day. A day with no range has at most a 20% chance of rain, so it counts as dry. The rest of today never has a range.
@@ -140,7 +140,7 @@
     // fill the hours between each low and high with a smooth curve
     const hourlyTemps = []; for (let k = 1; k < temps.length; k++) for (let t = temps[k - 1][0]; t < temps[k][0]; t += H)
       hourlyTemps.push([t, temps[k - 1][1] + (temps[k][1] - temps[k - 1][1]) * (1 - Math.cos(Math.PI * (t - temps[k - 1][0]) / (temps[k][0] - temps[k - 1][0]))) / 2]);
-    return { id: 'bom', name: 'Bureau of Meteorology', note: '', rain, temps: hourlyTemps, chance: [], days, noPast: true };
+    return { id: 'bom', name: 'Bureau of Meteorology', note: '', local: true, rain, temps: hourlyTemps, chance: [], days, noPast: true };
   }
   function parseMetNo(json) {
     const ts = ((json.properties || {}).timeseries) || [], rain = [], temps = []; let end = 0;
@@ -341,7 +341,39 @@
     }
     return o;
   }
-  const rank = list => list.slice().sort((x, y) => (y.acc ? y.acc.exact : -1) - (x.acc ? x.acc.exact : -1));
+  // The local forecast leads. It loses that place only on plenty of evidence: at least 10 days of checks, some with rain,
+  // and another source checked over a similar time scoring at least 10 points better. The rest go by score.
+  const PROOF = 240;
+  function rank(list) {
+    const by = list.slice().sort((x, y) => (y.acc ? y.acc.exact : -1) - (x.acc ? x.acc.exact : -1)), l = by.find(s => s.local);
+    if (!l) return by;
+    const proven = l.acc && l.acc.hours >= PROOF && l.acc.wet && by.some(s => s.acc && s.acc.hours >= PROOF && s.acc.exact - l.acc.exact >= 0.1);
+    l.demoted = !!proven;
+    return proven ? by : [l].concat(by.filter(s => s !== l));
+  }
+  // The Bureau's daily amounts say how much, not when. Spread each day's amount over its hours the way the other sources do on average.
+  function shape(src, others) {
+    const use = others.filter(s => !s.noPast && s.rain.length), out = [];
+    for (const d of src.rain) {
+      const n = Math.round((d.b - d.a) / H), w = [];
+      for (let i = 0; i < n; i++) { const v = use.map(s => rainIn(s.rain, d.a + i * H, d.a + (i + 1) * H)).filter(x => x !== null); w.push(v.length ? v.reduce((x, y) => x + y, 0) / v.length : null); }
+      const sum = w.reduce((x, y) => x + y, 0);
+      if (n < 2 || w.includes(null) || sum < 0.2) out.push(d); else w.forEach((v, i) => out.push({ a: d.a + i * H, b: d.a + (i + 1) * H, mm: d.mm * v / sum }));
+    }
+    src.rain = out;
+  }
+  // Forecast rain from a to b from the first source that has it. Where the leading source starts later (the Bureau gives no
+  // amount for the rest of today), the next one fills in up to there.
+  function forecast(list, a, b) {
+    const s = list[0]; if (!s || b <= a) return null;
+    const whole = (x, y) => { const f = list.find(q => rainIn(q.rain, x, y) !== null); return f ? { mm: rainIn(f.rain, x, y), from: [f] } : null; };
+    if (rainIn(s.rain, a, b) !== null) return whole(a, b);
+    const first = s.rain.find(r => r.b > a);
+    if (first && first.a > a && first.a < b && rainIn(s.rain, first.a, b) !== null) {
+      const early = whole(a, first.a); if (early) return { mm: early.mm + rainIn(s.rain, first.a, b), from: early.from.concat(s), split: first.a };
+    }
+    return whole(a, b);
+  }
   // Keep a day-ahead note of forecasts from sources with no public archive, so they can be scored later.
   function note(log, src, now) {
     const o = log[src.id] || (log[src.id] = {});
@@ -362,6 +394,6 @@
   const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
 
   g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, pixel, readBin, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
-    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, note, prune, chanceIn, mm };
+    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, mm };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
