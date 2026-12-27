@@ -6,11 +6,11 @@
   const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 
   // ---- settings, saved on every change ----
-  let S = Object.assign({ place: null, past: 24, next: 8, pastCustom: false, nextCustom: false, pastC: 6, nextC: 24, favs: [] }, get('settings', {}));
+  let S = Object.assign({ place: null, past: 24, next: 8, pastCustom: false, nextCustom: false, pastC: 6, nextC: 24, favs: [], range: null }, get('settings', {}));
   const save = () => put('settings', S);
   const pastH = () => S.pastCustom ? S.pastC : S.past, nextH = () => S.nextCustom ? S.nextC : S.next;
   const PAST_MAX = 720, NEXT_MAX = 168;
-  const long = () => pastH() > 72; // the gauge feed stops at 3 days, so longer looks need more data
+  const long = () => pastH() > 72 || !!S.range && rangeTimes()[0] < now() - 72 * H; // the gauge feed stops at 3 days, so longer looks need more data
 
   // ---- network ----
   let fid = 0; const waiting = {};
@@ -55,7 +55,7 @@
     job('World Weather Online', fetchJson('https://wttr.in/' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3) + '?format=j1').then(j => { N.wttr = j; }));
     const st = C.states(p.lat, p.lon);
     if (st.length) {
-      job('Bureau forecast', fetchJson('https://api.weather.bom.gov.au/v1/locations/' + C.geohash(p.lat, p.lon, 6) + '/forecasts/hourly').then(j => add(C.parseBomHourly(j))));
+job('Bureau forecast', bureau(p, T).then(add));
       job('Bureau rain gauges', gauges(p, st, T).then(g => { N.gauges = g; N.temps = C.spotTemps(g, null); return spotModel(p, g).then(m => { N.temps = C.spotTemps(g, m); }).catch(() => { }); }));
       if (C.radarsNear(p.lat, p.lon).length) job('Bureau rain radar', radar(p).then(r => { N.radar = r; }));
     }
@@ -90,6 +90,19 @@
       .then(j => Object.assign({ wmo: s.wmo, name: s.name, km: s.km, lat: s.lat, lon: s.lon }, C.parseGauge(j))).catch(e => { err = e; return null; })));
     if (err && !got.some(Boolean)) throw err;
     return got.filter(g => g && g.rain.length && T - g.lastRain < 3 * H).slice(0, 4);
+  }
+
+  // The Bureau's own forecast: the daily one for the nearest town, or the hourly one where the Bureau's app service answers
+  async function bureau(p, T) {
+    const t = window.BOM_PLACES.map(x => ({ code: x[0], state: x[1], name: x[2], km: C.km(p.lat, p.lon, x[3], x[4]) })).sort((x, y) => x.km - y.km)[0];
+    const daily = t.km <= 100 ? fetchText('https://reg.bom.gov.au/fwo/' + C.BOM_FILES[t.state] + '.xml').then(x => C.parseBomDaily(x, t.code)) : Promise.reject(new Error('no town nearby'));
+    const hourly = T - get('hourlyRefused', 0) < 7 * 24 * H ? Promise.reject(new Error('refused')) : fetchJson('https://api.weather.bom.gov.au/v1/locations/' + C.geohash(p.lat, p.lon, 6) + '/forecasts/hourly').then(C.parseBomHourly);
+    const [d, h] = await Promise.all([daily.catch(e => e), hourly.catch(e => { if (/403/.test(e.message)) put('hourlyRefused', T); return e; })]);
+    const good = x => x && x.rain && x.rain.length, s = good(h) ? h : good(d) ? d : null; if (!s) throw d instanceof Error ? d : new Error('no forecast');
+    s.note = good(h) ? 'Official, hourly' : `Official, for ${t.name}, ${dist(t.km)} away`;
+    if (good(d)) s.days = d.days;
+    s.daily = !good(h);
+    return s;
   }
 
   // Model temperatures at the spot and at each gauge, to carry the readings across to the spot
@@ -127,10 +140,13 @@
     const d = D; if (!d || !d.at || !long() || filling === d || !C.states(d.place.lat, d.place.lon).length) return;
     const p = d.place, k = 'map_' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3), kept = C.prune(get(k, {}), now() - 40 * 24 * H);
     for (const t in kept) d.grid[t] = kept[t];
-    const need = C.daysMissing(d.radar, d.grid, nineAm(now()), now() - (pastH() + 1) * H);
+    d.tried = d.tried || {};
+    const back = Math.min(now() - (pastH() + 1) * H, S.range ? rangeTimes()[0] : Infinity);
+    const need = C.daysMissing(d.radar, d.grid, nineAm(now()), back).filter(t => !d.tried[t]);
     if (!need.length) return draw();
     filling = d; left = need.length; draw();
     const one = async t => {
+      d.tried[t] = 1;
       const day = fmt(t, { year: 'numeric' }) + fmt(t, { month: '2-digit' }) + fmt(t, { day: '2-digit' });
       const b = atob(await fetchText('https://reg.bom.gov.au/web03/ncc/www/awap/rainfall/totals/daily/grid/0.05/history/nat/' + day + day + '.grid.Z', true));
       const v = C.gridRain(Uint8Array.from(b, c => c.charCodeAt(0)), p.lat, p.lon);
@@ -138,11 +154,12 @@
     };
     await Promise.all([0, 1, 2, 3].map(async () => { while (need.length && D === d) { await one(need.shift()).catch(() => { }); left--; if (D === d) draw(); } }));
     if (Object.keys(kept).length) put(k, kept);
-    filling = null; if (D === d) { put('last', D); draw(); } else fill();
+    filling = null; if (D === d) put('last', D);
+    fill(); // in case more days were asked for meanwhile
   }
   // After the past time changes: fetch more if the new time reaches further back than what's loaded
   let longer = 0;
-  function reach() { clearTimeout(longer); if (long() && D && D.at) longer = setTimeout(() => D.long ? fill() : load(), 500); }
+  function reach() { clearTimeout(longer); longer = 0; if (long() && D && D.at) longer = setTimeout(() => { longer = 0; D.long ? fill() : load(); }, 500); }
 
   // Remember readings and day-ahead forecasts, then score every source against the nearest gauge.
   function learn(N, T) {
@@ -190,16 +207,16 @@
     el.onclick = e => {
       const h = e.target.dataset.h; if (!h) return;
       S[which + 'Custom'] = h === 'c'; if (h !== 'c') S[which] = +h;
-      save(); draw(); reach();
+      save(); reach(); draw();
     };
     const box = $(which + 'Cus'); box.hidden = !cus;
     if (!cus || box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     const adds = [[4, '+4 h'], [8, '+8 h'], [24, '+24 h']].concat(max > 168 ? [[168, '+7 days']] : []);
     box.innerHTML = `<div class="custom"><button data-d="-1" aria-label="One hour less">−</button><input type="number" inputmode="numeric" min="0" max="${max}" value="${S[which + 'C']}" aria-label="Hours"><button data-d="1" aria-label="One hour more">+</button><span class="small">hours, up to ${max / 24} days</span><button class="clr" data-d="0">Clear</button></div>` +
-      `<div class="adds">${adds.map(a => `<button data-d="${a[0]}">${a[1]}</button>`).join('')}</div>`;
+      [1, -1].map(m => `<div class="adds">${adds.map(a => `<button data-d="${m * a[0]}">${m > 0 ? a[1] : a[1].replace('+', '−')}</button>`).join('')}</div>`).join('');
     const inp = box.querySelector('input');
-    const set = n => { if (!(n >= 0)) return; S[which + 'C'] = Math.min(max, Math.round(n)); save(); draw(); reach(); };
-    box.onclick = e => { const d = e.target.dataset.d; if (d !== undefined) { set(+d ? S[which + 'C'] + +d : 0); inp.value = S[which + 'C']; } };
+    const set = n => { if (!(n >= 0)) return; S[which + 'C'] = Math.min(max, Math.round(n)); save(); reach(); draw(); };
+    box.onclick = e => { const d = e.target.dataset.d; if (d !== undefined) { set(+d ? Math.max(0, S[which + 'C'] + +d) : 0); inp.value = S[which + 'C']; } };
     inp.oninput = () => { if (+inp.value > max) inp.value = max; if (inp.value !== '') set(+inp.value); };
     inp.onchange = () => { inp.value = S[which + 'C']; };
   }
@@ -213,7 +230,7 @@
     const T = now(), P = pastH(), N = nextH(), src = D.sources, none = 'Tap a button above to add time.';
 
     // past
-    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P, nineAm(T), D.grid), busy = P > 72 && !spot && (filling === D || pending);
+    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P, nineAm(T), D.grid, timing), busy = P > 72 && !spot && (filling === D || pending || longer);
     const est = src.map(s => s.noPast || !P ? null : C.rainIn(s.rain, T - P * H, T)), ei = est.findIndex(v => v !== null);
     if (!P || busy) {
       $('pastBig').innerHTML = big(null);
@@ -242,8 +259,69 @@
         (cs ? `<div class="small">Highest chance in any hour: ${Math.round(cs.c)}%${cs.x === s ? '' : ' (' + esc(cs.x.name) + ')'}</div>` : '');
     }
 
-    heat(T, src); ranks(T, src, est, fc, P, N);
+    days(T, src); heat(T, src); ranks(T, src, est, fc, P, N);
   }
+
+  // A model's rain between two times, used only to tell when in a day the measured rain fell
+  const timing = (a, b) => { for (const s of D.sources) { const v = s.noPast ? null : C.rainIn(s.rain, a, b); if (v !== null) return v; } return null; };
+
+  // ---- rain between two days, midnight to midnight, past and forecast ----
+  const DAY = 24 * H, BACK = 30, AHEAD = 7;
+  const dayKey = t => fmt(t, { year: 'numeric' }) + '-' + fmt(t, { month: '2-digit' }) + '-' + fmt(t, { day: '2-digit' });
+  const dayNo = k => Date.UTC(+k.slice(0, 4), k.slice(5, 7) - 1, +k.slice(8)) / DAY;
+  const keyOf = n => new Date(n * DAY).toISOString().slice(0, 10);
+  const midnight = k => dayStart(dayStart(now()) + (dayNo(k) - dayNo(dayKey(now()))) * DAY + 12 * H);
+  const rangeTimes = () => [midnight(S.range[0]), midnight(keyOf(dayNo(S.range[1]) + 1))];
+  const dayName = (k, o) => new Intl.DateTimeFormat('en-AU', Object.assign({ timeZone: 'UTC', day: 'numeric', month: 'short' }, o || { weekday: 'short' })).format(dayNo(k) * DAY);
+  const inReach = k => { const d = dayNo(k) - dayNo(dayKey(now())); return d >= -BACK && d <= AHEAD; };
+  function days(T, src) {
+    const r = S.range; $('dayPick').textContent = r ? (r[0] === r[1] ? dayName(r[0]) : dayName(r[0]) + ' to ' + dayName(r[1])) : 'Choose days';
+    if (!r) { $('days').innerHTML = ''; return; }
+    let sum = 0, lost = 0, fell = 0, will = 0, est = false; const rows = [], names = [], nine = nineAm(T);
+    for (let n = dayNo(r[0]); n <= dayNo(r[1]); n++) {
+      const k = keyOf(n), a = midnight(k), b = midnight(keyOf(n + 1)); let past = 0, next = 0;
+      if (a < T) {
+        const s = C.spotRain(D.radar, D.gauges, 0, nine, D.grid, timing, [a, Math.min(b, T)]);
+        past = s ? s.mm : timing(a, Math.min(b, T)); if (!s && past !== null) est = true;
+      }
+      if (b > T) {
+        const f = src.find(s => C.rainIn(s.rain, Math.max(a, T), b) !== null);
+        next = f ? C.rainIn(f.rain, Math.max(a, T), b) : null; if (f && !names.includes(f.name)) names.push(f.name);
+      }
+      const v = past === null || next === null ? null : past + next;
+      if (v === null) lost++; else { sum += v; fell += past; will += next; }
+      rows.push(`<div class="ln"><span>${dayName(k)}${a > T ? ' <span class="small">forecast</span>' : b > T ? ' <span class="small">today, part forecast</span>' : ''}</span><b>${v === null ? '–' : C.mm(v) + ' mm'}</b></div>`);
+    }
+    const [from, to] = rangeTimes(), wait = from < T && (filling === D || pending || longer), n = rows.length;
+    let sub = wait ? (filling === D ? `Loading older days, ${left} to go…` : 'Loading…')
+      : lost === n ? 'No rain data for these days.'
+        : (from < T && to > T ? `${C.mm(fell)} mm so far and ${C.mm(will)} mm forecast. ` : from < T ? 'Rain at your spot. ' : '') + (names.length ? `Forecast from ${names.join(' and ')}. ` : '') +
+          (est ? "Days the Bureau's records don't cover are model estimates. " : '') + (lost ? `${lost} of ${n} days have no data and aren't counted. ` : '') + 'Days run from midnight to midnight.';
+    $('days').innerHTML = `<div class="big">${big(wait || lost === n ? null : sum)}</div><div>${esc(sub)}</div>` + (wait || n < 2 ? '' : `<div class="lines">${rows.join('')}</div>`);
+  }
+  let pick = [];
+  function calendar() {
+    const today = dayNo(dayKey(now())), first = keyOf(today - BACK), last = keyOf(today + AHEAD), [a, b] = [pick[0], pick[1] || pick[0]];
+    $('dayHint').textContent = !pick.length ? 'Tap the first day. You can go back 30 days and ahead 7.' : pick.length === 1 ? dayName(pick[0]) + '. Tap the last day, or show just this one.' : dayName(a) + ' to ' + dayName(b);
+    $('dayShow').disabled = !pick.length;
+    let html = '';
+    for (let m = first.slice(0, 7); m <= last.slice(0, 7);) {
+      const d1 = dayNo(m + '-01'), next = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5), 1)), len = next / DAY - d1;
+      html += `<h3>${dayName(m + '-01', { day: undefined, month: 'long', year: 'numeric' })}</h3><div class="cal">` + ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map(x => `<span class="small" aria-hidden="true">${x}</span>`).join('') + '<span></span>'.repeat((new Date(d1 * DAY).getUTCDay() + 6) % 7);
+      for (let i = 0; i < len; i++) {
+        const k = keyOf(d1 + i), on = a && k >= a && k <= b;
+        html += `<button data-k="${k}" aria-label="${dayName(k)}" aria-pressed="${!!on}" class="${on ? (k === a || k === b ? 'end' : 'mid') : ''}${d1 + i === today ? ' today' : ''}" ${k < first || k > last ? 'disabled' : ''}>${i + 1}</button>`;
+      }
+      html += '</div>'; m = next.toISOString().slice(0, 7);
+    }
+    $('cal').innerHTML = html;
+  }
+  const closeDays = () => $('dayPage').classList.remove('open');
+  $('dayPick').onclick = () => { pick = S.range ? S.range.slice() : []; calendar(); $('dayPage').classList.add('open'); const t = $('cal').querySelector('.end') || $('cal').querySelector('.today'); t.scrollIntoView({ block: 'center' }); };
+  $('cal').onclick = e => { const k = e.target.dataset.k; if (!k) return; pick = pick.length === 1 ? (k < pick[0] ? [k, pick[0]] : [pick[0], k]) : [k]; calendar(); };
+  $('dayClose').onclick = closeDays;
+  $('dayClear').onclick = () => { S.range = null; save(); closeDays(); draw(); };
+  $('dayShow').onclick = () => { S.range = [pick[0], pick[1] || pick[0]]; save(); closeDays(); reach(); draw(); };
 
   function heat(T, src) {
     const near = D.gauges.filter(x => x.temps.length), g = D.temps.length ? { temps: D.temps, feels: near[0] ? near[0].feels : null, near } : null, top = src.find(s => s.temps.length), d0 = dayStart(T), d1 = d0 + 24 * H;
@@ -301,6 +379,9 @@
     for (const id of ['cRain', 'cTemp']) if ($(id)) { $(id).onpointermove = move; $(id).onpointerdown = move; }
   }
 
+  const official = (s, T) => !s.days ? '' : s.days.filter(d => d.b > T).slice(0, 3).map((d, i) =>
+    `<div>${d.a <= T ? 'Rest of today' : fmt(d.a, { weekday: 'long' })}: ${esc([d.range, d.pop === null ? '' : d.pop + '% chance of rain'].filter(Boolean).join(', '))}. ${esc(d.words)}</div>`).join('') +
+    (s.daily ? '<div>The Bureau gives one range for each day, so the numbers above use the middle of it, spread over the day.</div>' : '');
   function ranks(T, src, est, fc, P, N) {
     const c = D.checked, any = src.some(s => s.acc);
     $('rankNote').textContent = !src.length ? (pending ? 'Loading…' : 'No sources answered.')
@@ -314,7 +395,7 @@
         : any ? 'Not scored yet. The app scores it from forecasts it saves each time you open it.' : '';
       return `<div class="src"><div class="srcTop"><span class="n">${a ? ++n : '–'}</span><span class="nm">${esc(s.name)} <span class="small">${esc(s.note)}</span></span><span class="sc">${a ? a.score : ''}</span></div>
         <div class="srcIn"><div class="vals"><div><span class="small">Last ${short(P)}</span><b>${est[i] === null ? '–' : C.mm(est[i]) + ' mm'}</b></div><div><span class="small">Next ${short(N)}</span><b>${fc[i] === null ? '–' : C.mm(fc[i]) + ' mm'}</b></div><div><span class="small">Now</span><b>${deg(t)}</b></div></div>
-        <div class="small">${why}</div></div></div>`;
+        <div class="small">${official(s, T)}${why}</div></div></div>`;
     }).join('') + (D.failed && D.failed.length ? `<p class="small">Didn't answer: ${esc(D.failed.join(', '))}.</p>` : '');
   }
 
@@ -328,7 +409,7 @@
     for (const [k, std] of [['past', [1, 24]], ['next', [1, 8]]]) {
       const c = !std.includes(f[k]); S[k + 'Custom'] = c; S[k + (c ? 'C' : '')] = f[k];
     }
-    if (f.place.gps) { save(); draw(); reach(); gps(); } else setPlace(f.place);
+    if (f.place.gps) { save(); reach(); draw(); gps(); } else setPlace(f.place);
   }
   $('favs').onclick = e => { const f = S.favs[e.target.dataset.i]; if (f) useFav(f); };
   function favList() {
@@ -369,7 +450,7 @@
     }).catch(() => { if (me === qn) showHits([], "Couldn't search. Check your internet connection."); }), 350);
   };
   $('hits').onclick = e => { const b = e.target.closest('[data-i]'), h = b && hits[b.dataset.i]; if (h) setPlace({ name: h.name, lat: h.lat, lon: h.lon }); };
-  window.onBack = () => { if (!$('locPage').classList.contains('open')) return false; close(); return true; };
+  window.onBack = () => { if ($('dayPage').classList.contains('open')) { closeDays(); return true; } if (!$('locPage').classList.contains('open')) return false; close(); return true; };
 
   // ---- updates ----
   // Android 12 and later: a new version downloads by itself and installs when the app leaves the screen, once the person has
@@ -390,6 +471,7 @@
 
   // ---- start, and refresh when reopened after 10 minutes ----
   const last = get('last', null); if (last && S.place && same(last.place, S.place)) D = Object.assign(empty(last.place), last);
+  if (S.range && !S.range.every(inReach)) { S.range = null; save(); }
   let started = 0, checked = 0;
   const check = () => { if (!NV) return; updates(); if (now() - checked > 10 * 60e3) { checked = now(); NV.checkUpdate(); } };
   function start() {

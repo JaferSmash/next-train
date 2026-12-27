@@ -25,6 +25,8 @@ function answer(u) {
   if (u.host.startsWith('geocoding')) return { results: [{ name: 'Brisbane', latitude: -27.47, longitude: 153.03, country_code: 'AU', country: 'Australia', admin1: 'Queensland' }] };
   if (u.pathname.endsWith('60920.xml')) return '<product>' + [['94590', 'Redcliffe', -27.22, 153.09], ['94576', 'Brisbane', -27.48, 153.04], ['95566', 'Beerburrum', -26.96, 152.96]].map(s => `<station wmo-id="${s[0]}" lat="${s[2]}" lon="${s[3]}" description="${s[1]}"><period><level><element type="rainfall" units="mm">0</element></level></period></station>`).join('') + '</product>';
   if (u.pathname.includes('60910.')) { const d = []; for (let t = NOW - 10 * 60e3 - 72 * H; t <= NOW - 10 * 60e3; t += H / 2) { const l = t + off, s = Math.floor((l - 9 * H - 1) / (24 * H)) * 24 * H + 9 * H - off; let c = 0; for (let k = s; k + H <= t + 1; k += H) c += truth(k)[0]; d.unshift({ aifstime_utc: st(t), aifstime_local: st(l), rain_trace: c.toFixed(1), air_temp: +truth(t)[1].toFixed(1), apparent_t: +(truth(t)[1] + 2).toFixed(1) }); } return { observations: { data: d } }; }
+  if (u.pathname.endsWith('IDQ11295.xml')) return `<area aac="QLD_PT001" description="Brisbane">` + [0, 1, 2, 3].map(d => { const a = Date.UTC(2026, 11, 26 + d, 14); return `<forecast-period index="${d}" start-time-utc="${new Date(d ? a : NOW - H).toISOString()}" end-time-utc="${new Date(a + 24 * H).toISOString()}">${d ? '<element type="precipitation_range">1 to 5 mm</element><element type="air_temperature_minimum">22</element><element type="air_temperature_maximum">31</element>' : ''}<text type="precis">Shower or two.</text><text type="probability_of_precipitation">${d ? 60 : 10}%</text></forecast-period>`; }).join('') + '</area>';
+  if (u.pathname.endsWith('/forecasts/hourly') && mode !== 'hourly') throw new Error('HTTP 403');
   if (u.pathname.endsWith('/forecasts/hourly')) { const d = []; for (let t = Math.floor(NOW / H) * H; t < NOW + 72 * H; t += H) d.push({ time: new Date(t).toISOString(), temp: Math.round(truth(t)[1]), rain: { chance: 40, amount: { min: 0, max: truth(t)[0] * 2 } } }); return { data: d }; }
   throw new Error('HTTP 503');
 }
@@ -47,6 +49,7 @@ function answer(u) {
     assert.match(await T('#pastSub'), /At your spot, in the 24 hours.*about \d+ to \d+ mm on the 500 m square/); console.log('24h', await T('#pastBig'), '| next', await T('#nextBig'), await T('#nextSub'));
     assert.match(await T('.src'), /^\s*1\s*ECMWF/);
     await p.click('#pastSeg [data-h=c]'); await p.fill('#pastCus input', '48'); assert.match(await T('#pastSub'), /2 days/);
+    { const s = await T('#sources'); assert.match(s, /Bureau of MeteorologyX?\s*Official, for Brisbane, .* away/); assert.match(s, /Rest of today: 10% chance of rain\. Shower or two\./); assert.match(s, /Monday: 1 to 5 mm, 60% chance/); assert(!/Didn't answer: .*Bureau/.test(s)); await p.locator('.src', { hasText: 'Bureau' }).screenshot({ path: `${out}/${name}-bom.png` }); }
     await p.fill('#pastCus input', '9999'); assert.equal(await p.inputValue('#pastCus input'), '720'); await p.fill('#pastCus input', '700'); await p.click('#pastCus [data-d="168"]'); assert.equal(await p.inputValue('#pastCus input'), '720');
     await p.click('#pastCus .clr'); assert.match(await T('#pastSub'), /Tap a button/);
     for (const d of [4, 8, 24, 168, 168, 168, 168]) await p.click(`#pastCus [data-d="${d}"]`); assert.equal(await p.inputValue('#pastCus input'), '708');
@@ -56,16 +59,23 @@ function answer(u) {
     assert(maps.length >= 23 && maps.length <= 25); maps.length = 0; await p.screenshot({ path: `${out}/${name}-30.png` });
     await p.click('#refresh'); await p.waitForTimeout(900); assert(maps.length <= 1, 'maps are kept'); maps.length = 0;
     await p.fill('#pastCus input', '48'); assert.match(await T('#pastSub'), /in the 2 days/);
+    await p.click('#pastCus [data-d="-24"]'); assert.equal(await p.inputValue('#pastCus input'), '24'); await p.click('#pastCus [data-d="-168"]'); assert.equal(await p.inputValue('#pastCus input'), '0'); await p.fill('#pastCus input', '48'); await p.screenshot({ path: `${out}/${name}-minus.png` });
+    maps.length = 0; await p.click('#dayPick'); await p.screenshot({ path: `${out}/${name}-cal0.png` }); await p.click('[data-k="2026-12-30"]'); await p.click('[data-k="2026-12-05"]'); await p.screenshot({ path: `${out}/${name}-cal.png` }); assert(await p.isDisabled('[data-k="2026-11-26"]')); assert(await p.isEnabled('[data-k="2027-01-03"]')); assert(await p.isDisabled('[data-k="2027-01-04"]'));
+    await p.click('#dayShow'); await p.waitForFunction(() => /so far and .* forecast/.test(document.getElementById('days').textContent)); assert.equal(await p.locator('#days .ln').count(), 26); console.log((await p.innerText('#days')).slice(0, 330).replace(/\n/g, ' '));
+    await p.locator('#dayPick').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/${name}-days.png` });
+    await p.click('#dayPick'); await p.click('[data-k="2026-11-27"]'); await p.click('#dayShow'); await p.waitForFunction(() => /1/.test(document.querySelector('#days .big').textContent)); assert(!/estimates/.test(await T('#days'))); console.log('first day', await T('#days'));
     await p.click('#nextSeg [data-h=c]'); await p.fill('#nextCus input', '500'); assert.equal(await p.inputValue('#nextCus input'), '168'); await p.fill('#nextCus input', '24'); await p.click('#nextCus [data-d="1"]'); assert.match(await T('.src .vals'), /Next 25 h/);
     await p.click('#place'); await p.fill('#favName', 'Home'); await p.click('#favAdd'); await p.screenshot({ path: `${out}/${name}-1.png` });
     await p.click('#locClose'); await p.click('#pastSeg [data-h="1"]');
     await p.reload(); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent));
     assert.equal(await p.getAttribute('#pastSeg [data-h="1"]', 'aria-pressed'), 'true');
+    assert.match(await T('#dayPick'), /27 Nov/); await p.click('#dayPick'); await p.click('#dayClear'); assert.equal(await T('#days'), '');
     await p.click('#favs button'); await p.waitForTimeout(400); assert.match(await T('#pastSub'), /2 days/);
     await p.hover('#cRain'); assert.match(await T('#read'), /hour to/);
     await p.screenshot({ path: `${out}/${name}-2.png`, fullPage: true });
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll');
     await p.click('#place'); await p.fill('#q', 'brisb'); await p.waitForSelector('.hit'); await p.click('.hit'); await p.waitForTimeout(400); assert.equal(await T('#pName'), 'Brisbane');
+    mode = 'hourly'; await p.evaluate(() => localStorage.removeItem('hourlyRefused')); await p.click('#refresh'); await p.waitForTimeout(700); assert.match(await T('#sources'), /Official, hourly/);
     mode = 'badmodel'; await p.click('#refresh'); await p.waitForTimeout(600); assert.equal(await p.locator('.src').count(), 8);
     mode = 'nogauge'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#rankNote'), /weaker check/); assert.match(await T('#pastSub'), /Estimated by/); assert.match(await T('#sources'), /Bureau rain gauges \(HTTP 403\)/); assert.match(await T('#nextSub'), /closest to the other/);
     await p.screenshot({ path: `${out}/${name}-3.png` });
