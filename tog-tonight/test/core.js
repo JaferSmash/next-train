@@ -3,8 +3,10 @@ const C = require('../app/assets/core.js'), a = require('assert'), H = C.H, near
 const T = Date.UTC(2026, 11, 27, 9), flat = (v, from = -60, to = 60) => { const o = []; for (let k = from; k <= to; k++) o.push([T + k * H, typeof v === 'function' ? v(k) : v]); return o; };
 
 // clothing rows change at the published temperatures, on the rounded number the screen shows
-const tog = c => C.WEAR[C.band(c)].tog;
-[[35, null], [27, null], [26.5, null], [26.4, '0.2'], [24, '0.2'], [23.4, '1.0'], [20, '1.0'], [19, '1.5'], [18, '1.5'], [17, '2.5'], [16, '2.5'], [15.4, '3.5'], [2, '3.5']].forEach(([c, t]) => a.strictEqual(tog(c), t, c + '°'));
+const row = c => C.WEAR[C.band(c)].from;
+[[35, 27], [27, 27], [26.5, 27], [26.4, 24], [24, 24], [23.4, 20], [20, 20], [19, 18], [18, 18], [17, 16], [16, 16], [15.4, -99], [2, -99]].forEach(([c, f]) => a.strictEqual(row(c), f, c + '°'));
+// no option goes above the tog its room range allows, and every tog in a name matches its picture
+C.WEAR.forEach((w, i) => w.options.forEach(o => { a(!o.tog || +o.tog <= [.2, .2, 1, 2.5, 2.5, 3.5][i], o.name); a.equal((o.name.match(/[\d.]+(?= tog)/) || [undefined])[0], o.tog); }));
 
 // the room: matches the study's summer and winter middles, moves 0.41° per degree, and refuses without a day of data
 near(C.roomGuess(flat(25.9), T), 26.6); near(C.roomGuess(flat(17), T), 19.8);
@@ -28,7 +30,7 @@ near(C.spotReadings([{ km: 5, temps: flat(20) }], { spot: flat(22), stations: [f
 // tonight: dresses for the warmest, and says when it gets a row cooler
 { const out = flat(k => k < 2 ? 24 : 15), r = C.tonight({ out, now: T, from: T, to: T + 11 * H, aircon: null, readings: [] });
   a(r.max.room >= r.min.room && r.band === C.band(r.max.room) && r.cooler && r.low > r.band);
-  const ac = C.tonight({ out: [], now: T, from: T, to: T + 11 * H, aircon: 22, readings: [{ t: T, err: 9 }] }); a.equal(C.WEAR[ac.band].tog, '1.0'); a.equal(ac.cooler, null);
+  const ac = C.tonight({ out: [], now: T, from: T, to: T + 11 * H, aircon: 22, readings: [{ t: T, err: 9 }] }); a.equal(C.WEAR[ac.band].from, 20); a.equal(ac.cooler, null);
   a.equal(C.tonight({ out: [], now: T, from: T, to: T + 11 * H, aircon: null, readings: [] }), null); }
 
 a.deepEqual(C.parseBomDaily('<area aac="X"><forecast-period end-time-utc="2026-12-28T14:00:00Z"><element type="air_temperature_minimum" units="Celsius">24</element></forecast-period></area>', 'X'), [{ day: Date.UTC(2026, 11, 27, 14), low: 24, high: null }]);

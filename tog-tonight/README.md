@@ -7,18 +7,21 @@ A small, ad-free Android app that says what a baby or toddler should wear to bed
 It's a guide, not medical advice. Feel their tummy or back: warm is right, hot or sweaty means take a layer off.
 
 ## How the clothes are chosen
-| Room | Tog | Without a bag |
-|---|---|---|
-| 27° and up | none | just a nappy |
-| 24° to 26° | 0.2 | short pyjamas, or nappy and singlet |
-| 20° to 23° | 1.0 | light long-sleeve pyjamas |
-| 18° to 19° | 1.5 | warm long pyjamas and a singlet |
-| 16° to 17° | 2.5 | the same, with a thin blanket as well for a toddler |
-| under 16° | 3.5 | hard to keep warm safely |
+The app shows every option for the room, the first one largest.
+
+| Room | Any one of these |
+|---|---|
+| 27° and up | just a nappy; undies for a toddler; nappy and 0.2 tog, only if they need one to settle |
+| 24° to 26° | short pyjamas; nappy and singlet; nappy and 0.2 tog; short-sleeve bodysuit and 0.2 tog |
+| 20° to 23° | long-sleeve pyjamas; short-sleeve bodysuit and 1.0 tog; long-sleeve pyjamas and 0.2 or 1.0 tog |
+| 18° to 19° | long pyjamas, singlet and 1.5 tog; long pyjamas and 2.5 tog; warm long pyjamas and a singlet |
+| 16° to 17° | long pyjamas, singlet and 2.5 tog; warm long pyjamas, singlet and a thin blanket for a toddler |
+| under 16° | warm long pyjamas, singlet and 3.5 tog |
 
 - The 0.2, 1.0, 2.5 and 3.5 tog ranges are the ones [Baby Bunting](https://www.babybunting.com.au/tog-rating-guide) and [Love to Dream](https://www.lovetodream.com.au/blogs/baby-sleep/what-is-a-tog) publish, and [ergoPouch](https://ergopouch.com.au/pages/what-to-wear-guide) is close to them. Where ranges meet, the lighter one is used.
-- 1.5 tog for 18° to 20°, and just a nappy from 27°, follow [baby go](https://babygo.uk/pages/baby-sleeping-bag-guide) and [daynurseries.co.uk](https://www.daynurseries.co.uk/advice/how-to-dress-your-baby-for-sleep-baby-sleeping-bag-tog-rating-guide). The Australian charts stop at 27°.
-- [Red Nose Australia](https://rednose.org.au/safe-sleep-and-safer-pregnancy/newborn-to-1-year/how-to-dress-baby-for-sleep/) gives no temperatures or tog numbers. It says to dress a baby as you'd dress yourself for the room, to match the tog to the room, and that overheating is a risk. The "without a bag" column is this app's reading of that, not a published chart.
+- What goes under each tog mostly follows ergoPouch's examples. It allows 0.2 tog at 24° and above with no upper limit.
+- 1.5 tog for 18° to 20°, 2.5 tog over pyjamas alone there, and just a nappy from 27°, follow [baby go](https://babygo.uk/pages/baby-sleeping-bag-guide) and [daynurseries.co.uk](https://www.daynurseries.co.uk/advice/how-to-dress-your-baby-for-sleep-baby-sleeping-bag-tog-rating-guide). The Australian charts stop at 27°.
+- [Red Nose Australia](https://rednose.org.au/safe-sleep-and-safer-pregnancy/newborn-to-1-year/how-to-dress-baby-for-sleep/) gives no temperatures or tog numbers. It says to dress a baby as you'd dress yourself for the room, to match the tog to the room, and that overheating is a risk. The options without a tog are this app's reading of that, not a published chart.
 - The advice is for the warmest the room gets from bedtime to 6 am, because overheating is the bigger danger.
 
 ## How the room is worked out

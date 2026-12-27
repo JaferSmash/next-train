@@ -22,11 +22,11 @@ function answer(u) {
     await p.exposeFunction('_now', () => NOW);
     await p.addInitScript(() => { window.Native = { fetch: (i, u) => _f(i, u).then(r => onFetch(i, ...r)), getLocation: () => setTimeout(() => window.denied ? onLocationError('Location permission is off.') : onLocation(-27.16, 152.96, 'Burpengary'), 20), checkUpdate: () => { }, versionCode: () => 1, canInstall: () => !!window.allowed, allowInstalls: () => { window.allowed = true; onShow(); }, canInstallQuietly: () => !window.oldPhone, refused: () => window.no || 0, prepareUpdate: (f, v) => { window.prepared = [f, v]; }, installUpdate: f => { window.tapped = f; } }; });
     const url = 'file://' + path.resolve(__dirname, '../app/assets/index.html'), T = s => p.innerText(s), at = async (n, v, m = 'ok') => { NOW = n; base = v; mode = m; await p.addInitScript(x => { window.TEST_NOW = x; }, n); await p.goto(url); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent)); };
-    const flat = async () => assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
+    const flat = async () => assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll'); assert(await p.evaluate(() => { const a = document.querySelector('#pic svg').getBoundingClientRect(), b = document.getElementById('wear').getBoundingClientRect(); return a.right <= b.left; }), 'picture and words overlap')
     const eve = Date.UTC(2026, 11, 27, 6, 40);
 
     await at(eve, 23.5); // warm evening
-    assert.equal(await T('#wear'), 'Short pyjamas'); assert.equal(await T('#when'), 'For bed at 7 pm'); assert.match(await T('#rows'), /0\.2 tog sleeping bag/); assert.match(await T('#warn'), /really 27° or warmer: just a nappy/); await flat();
+    assert.equal(await T('#wear'), 'Short pyjamas'); assert.equal(await T('#when'), 'For bed at 7 pm'); assert.deepEqual(await p.locator('.opt b').allInnerTexts(), ['Nappy and singlet', 'Nappy and a 0.2 tog sleep suit or bag', 'Short-sleeve bodysuit and a 0.2 tog sleep suit or bag']); assert.match(await T('#warn'), /really 27° or warmer: just a nappy/); await flat();
     await p.screenshot({ path: `${dir}/${scheme}-main.png`, fullPage: true });
     await p.click('[data-open=infoPage]'); assert.equal(await p.locator('#ladder tr.on').count(), 1); await flat(); await p.screenshot({ path: `${dir}/${scheme}-info.png` }); assert.equal(await p.evaluate(() => onBack()), true); assert.equal(await p.evaluate(() => onBack()), false);
 
@@ -43,7 +43,7 @@ function answer(u) {
 
     // after bedtime, before dawn, cold, and with the main forecast down
     await at(Date.UTC(2026, 11, 27, 16, 10), 23.5); assert.equal(await T('#when'), 'For the rest of tonight');
-    for (const [v, w] of [[17.5, '1.5 tog'], [14.5, '2.5 tog'], [9, '3.5 tog']]) { await at(eve, v); console.log(v, await T('#wear'), '|', (await T('#temps')).replace(/\n/g, ' '), '|', await p.isVisible('#later') ? await T('#later') : ''); await p.screenshot({ path: `${dir}/${scheme}-${v}.png` }); }
+    for (const [v, w] of [[17.5, '1.5 tog'], [14.5, '2.5 tog'], [9, '3.5 tog']]) { await at(eve, v); console.log(v, await T('#wear'), '|', (await T('#temps')).replace(/\n/g, ' '), '|', await p.isVisible('#later') ? await T('#later') : ''); await flat(); await p.screenshot({ path: `${dir}/${scheme}-${v}.png`, fullPage: true }); }
     await at(eve, 23.5, 'limit'); assert.equal(await T('#wear'), 'Short pyjamas'); console.log('without Open-Meteo', (await T('#temps')).replace(/\n/g, ' '));
     // no internet: keeps the last answer and says so
     mode = 'down'; await p.click('#refresh'); await p.waitForFunction(() => !document.getElementById('msg').hidden); assert.match(await T('#msg'), /Couldn't reach/); assert.equal(await T('#wear'), 'Short pyjamas'); mode = 'ok';

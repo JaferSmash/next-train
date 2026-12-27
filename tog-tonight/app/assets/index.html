@@ -23,11 +23,13 @@ header{display:flex;align-items:center;gap:8px;padding:12px 16px 8px}
 section{padding:18px 16px;border-top:1px solid var(--line)}
 h2{font-size:18px;margin:0 0 8px}h3{font-size:16px;margin:24px 0 6px}
 #hero{display:flex;align-items:center;gap:12px}
-#hero svg{width:124px;flex:none}
+#pic{flex:none}#hero svg{display:block;width:124px}
 #hero h1{font-size:34px;line-height:1.08;letter-spacing:-.7px;margin:2px 0 0;overflow-wrap:break-word}
-#rows{margin-top:12px}
+#hero h1.longer{font-size:25px;letter-spacing:-.3px}#more{margin-top:4px}
+#rows{margin:14px 0 10px}#rows h2{margin-bottom:2px}
+.opt{display:flex;align-items:center;gap:14px;padding:8px 0;border-top:1px solid var(--line)}.opt svg{width:52px;flex:none}
+.any{margin-bottom:8px}
 .row{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
-.row b{flex:0 0 104px}
 #later,#warn{margin-top:4px;padding:12px 14px;border-radius:10px;background:var(--card)}#later{margin-top:10px}
 .temps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
 .temps b{display:block;font-size:26px;line-height:1.2}
@@ -62,7 +64,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:6px 0}
 <div id="msg" role="status" hidden></div>
 <main id="main" hidden>
 <section>
-  <div id="hero"><div id="pic"></div><div><div class="small" id="when"></div><h1 id="wear"></h1></div></div>
+  <div id="hero"><div id="pic"></div><div><div class="small" id="when"></div><h1 id="wear"></h1><div class="small" id="more"></div></div></div>
   <div id="rows"></div>
   <div id="warn"></div>
   <div id="later" hidden></div>
@@ -101,7 +103,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:6px 0}
 <div id="infoPage" class="page"><div class="in">
   <div class="top"><h2>Every temperature</h2><button data-close>Back</button></div>
   <table id="ladder"></table>
-  <p class="small">Tog is how warm a sleeping bag or sleep suit is. Brands differ, so if yours has its own chart, follow that. Above 27° and the no-bag column are this app's reading of the guidance below rather than one official chart.</p>
+  <p class="small">Tog is how warm a sleeping bag or sleep suit is. Brands differ, so if yours has its own chart, follow that. The choices without a tog number, and all of those above 27°, are this app's reading of the guidance below rather than one official chart.</p>
   <h3>Safe sleep</h3>
   <ul>
     <li>Getting too hot raises the risk of sudden unexpected death in babies, so when unsure, dress lighter and check.</li>

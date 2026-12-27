@@ -76,10 +76,12 @@
   }
 
   // ---- the little person, dressed for the row ----
-  function figure(look) {
+  function figure(look, tog) {
     const suit = look === 'suit' || look === 'puff', skin = 'var(--skin)', cl = 'var(--cloth)', L = (x1, y1, x2, y2, c, w) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
     let s = L(44, 74, 22, 104, skin, 14) + L(76, 74, 98, 104, skin, 14) + L(50, 118, 44, 160, skin, 17) + L(70, 118, 76, 160, skin, 17) + `<rect x="38" y="64" width="44" height="66" rx="18" fill="${skin}"/>`;
-    if (look === 'nappy') s += '<path d="M37 106h46v8c0 12-12 20-23 20s-23-8-23-20z" fill="var(--nappy)" stroke="var(--edge)" stroke-width="2"/><path d="M39 112h9M72 112h9" stroke="var(--cloth)" stroke-width="4" stroke-linecap="round"/><circle cx="60" cy="100" r="1.6" fill="var(--hair)"/>';
+    if (look === 'singlet') s += `<path d="M46 62v10q14 14 28 0V62h6q-2 12 4 18v34H36V80q6-6 4-18z" fill="${cl}"/>`;
+    if (look === 'undies') s += `<path d="M37 104h46v8l-4 14q-12 0-17 10h-4q-5-10-17-10l-4-14z" fill="${cl}"/><path d="M37 106h46" stroke="var(--cloth2)" stroke-width="4"/>`;
+    else if (look === 'nappy' || look === 'singlet') s += '<path d="M37 106h46v8c0 12-12 20-23 20s-23-8-23-20z" fill="var(--nappy)" stroke="var(--edge)" stroke-width="2"/><path d="M39 112h9M72 112h9" stroke="var(--cloth)" stroke-width="4" stroke-linecap="round"/>' + (look === 'nappy' ? '<circle cx="60" cy="100" r="1.6" fill="var(--hair)"/>' : '');
     else if (!suit) {
       const k = look === 'long' ? 1 : .42, e = (a, b) => a + (b - a) * k;
       s += L(44, 74, e(44, 25), e(74, 100), cl, 17) + L(76, 74, e(76, 95), e(74, 100), cl, 17) + L(50, 118, e(50, 45), e(118, 154), cl, 20) + L(70, 118, e(70, 75), e(118, 154), cl, 20) +
@@ -87,7 +89,8 @@
     } else {
       const w = look === 'puff' ? 6 : 0;
       s += L(44, 76, 25, 100, cl, 18 + w) + L(76, 76, 95, 100, cl, 18 + w) + `<path d="M40 66h40c6 0 8 6 9 14l7 70c1 12-8 18-18 18H42c-10 0-19-6-18-18l7-70c1-8 3-14 9-14z" fill="${cl}" stroke="${cl}" stroke-width="${w}"/><path d="M60 68v98" stroke="var(--nappy)" stroke-width="2" stroke-dasharray="3 3"/>` +
-        (look === 'puff' ? [92, 116, 140] : [116]).map(y => `<path d="M32 ${y}q14 6 26 0M62 ${y}q14 6 26 0" stroke="var(--cloth2)" stroke-width="2" fill="none"/>`).join('');
+        `<rect x="40" y="96" width="40" height="26" rx="8" fill="var(--nappy)"/><text x="60" y="115" text-anchor="middle" font-size="18" font-weight="800" fill="#33296f">${tog}</text>` +
+        (look === 'puff' ? [86, 134, 150] : [140]).map(y => `<path d="M32 ${y}q14 6 26 0M62 ${y}q14 6 26 0" stroke="var(--cloth2)" stroke-width="2" fill="none"/>`).join('');
     }
     return `<svg viewBox="0 0 120 176" fill="none" aria-hidden="true">${s}<circle cx="60" cy="38" r="26" fill="${skin}"/><path d="M52 14q10-9 14 1" stroke="var(--hair)" stroke-width="4" stroke-linecap="round"/><path d="M44 40q5 5 10 0M66 40q5 5 10 0" stroke="var(--hair)" stroke-width="2.5" stroke-linecap="round"/><path d="M55 50q5 4 10 0" stroke="var(--hair)" stroke-width="2.5" stroke-linecap="round"/></svg>`;
   }
@@ -106,20 +109,20 @@
     if (!r) { if (d && !busy) say('Not enough weather data for tonight yet. Tap Refresh.'); return; }
     const w = W[r.band], up = W[r.band - 1], guess = !S.aircon && !r.shift.fresh;
     $('when').textContent = n.live ? 'For the rest of tonight' : 'For bed at ' + clock(n.from);
-    $('pic').innerHTML = figure(w.look); $('wear').textContent = w.wear;
-    const row = (a, b) => `<div class="row"><b>${a}</b><span>${b}</span></div>`;
-    $('rows').innerHTML = r.band === 0 ? row('Sleeping bag', w.under) : r.band < 3 ? row('Or a ' + w.tog + ' tog sleeping bag', 'With ' + w.under + ' underneath.') : row('Underneath', w.under[0].toUpperCase() + w.under.slice(1) + '. A sleeping bag of the same tog works too.') + row('Without one', w.bare[0].toUpperCase() + w.bare.slice(1) + '.');
-    $('warn').textContent = guess && up ? `The room is a guess. If it's really ${up.from}° or warmer: ${lower(up.wear)}.` : r.band === 0 ? 'Too hot for clothes. Cool the room with a fan or aircon if you can, not blowing straight at them.' : '';
+    const top = w.options[0]; $('pic').innerHTML = figure(top.look, top.tog); $('wear').textContent = top.name; $('wear').classList.toggle('longer', top.name.length > 24);
+    $('more').textContent = top.more || ''; $('more').hidden = !top.more;
+    $('rows').innerHTML = w.options.length < 2 ? '' : '<h2>Or any one of these</h2>' + w.options.slice(1).map(o => `<div class="opt">${figure(o.look, o.tog)}<div><b>${o.name}</b>${o.more ? `<div class="small">${o.more}</div>` : ''}</div></div>`).join('');
+    $('warn').textContent = guess && up ? `The room is a guess. If it's really ${up.from}° or warmer: ${lower(up.options[0].name)}.` : r.band === 0 ? 'Too hot for clothes. Cool the room with a fan or aircon if you can, not blowing straight at them.' : '';
     $('warn').hidden = !$('warn').textContent;
     const c = r.cooler && W[C.band(r.cooler.room)];
     $('later').hidden = !c;
-    if (c) $('later').textContent = `By ${about(r.cooler.t)} the room could be cool enough for ${c.look === 'suit' || c.look === 'puff' ? c.tog + ' tog' : lower(c.wear)}. If their tummy feels cool then, add a layer.`;
+    if (c) $('later').textContent = `By ${about(r.cooler.t)} the room could be cool enough for ${lower(c.options[0].name)}. If their tummy feels cool then, add a layer.`;
     const t3 = (l, v, s) => `<div><span class="small">${l}</span><b>${v}</b><span class="small">${s}</span></div>`;
     $('temps').innerHTML = t3(n.live ? 'Room now' : 'Room at bedtime', deg(r.start.room), S.aircon ? 'aircon or heater' : guess ? 'estimate' : 'from your reading') + t3('Room at coolest', deg(r.min.room), S.aircon ? 'all night' : about(r.min.t)) + (() => { const o = r.rows.filter(x => x.out !== null).reduce((a, b) => !a || b.out < a.out ? b : a, null); return t3('Outside low', deg(o && o.out), o ? about(o.t) : ''); })();
     $('roomBtn').textContent = S.aircon ? 'Change room or bedtime' : 'Enter the room temperature';
     $('roomNote').textContent = S.aircon ? 'Assumes the room stays at ' + S.set + '° all night.' : r.shift.fresh ? 'Based on your latest thermometer reading.' : r.shift.n ? `Estimated from the weather, then adjusted by your last ${r.shift.n === 1 ? 'reading' : r.shift.n + ' readings'} of this room.` : 'Estimated from the weather for a typical Brisbane house without aircon on. Your room could easily be a few degrees different, so a thermometer reading helps a lot.';
     chart(r);
-    $('ladder').innerHTML = '<tr><th>Room</th><th>Tog and underneath</th><th>No bag</th></tr>' + W.map((x, i) => `<tr${i === r.band ? ' class="on"' : ''}><td>${i === 0 ? x.from + '° and up' : i === W.length - 1 ? 'Under ' + W[i - 1].from + '°' : x.from + '° to ' + (W[i - 1].from - 1) + '°'}</td><td>${x.tog ? `<b>${x.tog} tog</b> over ${x.under}` : 'No sleeping bag'}</td><td>${x.bare ? x.bare[0].toUpperCase() + x.bare.slice(1) : 'Just a nappy, or undies'}</td></tr>`).join('');
+    $('ladder').innerHTML = '<tr><th>Room</th><th>Any one of these</th></tr>' + W.map((x, i) => `<tr${i === r.band ? ' class="on"' : ''}><td>${i === 0 ? x.from + '° and up' : i === W.length - 1 ? 'Under ' + W[i - 1].from + '°' : x.from + '° to ' + (W[i - 1].from - 1) + '°'}</td><td>${x.options.map(o => `<div class="any"><b>${o.name}</b>${o.more ? ' <span class="small">' + o.more + '</span>' : ''}</div>`).join('')}</td></tr>`).join('');
     $('how').textContent = (S.aircon ? 'You said aircon or a heater keeps the room at ' + S.set + '°. ' : 'Sleep charts go by room temperature, but a forecast is for outside. In 77 Brisbane houses measured for a year, rooms sat close to the average outside temperature of the day in summer, a few degrees above it in winter, and moved only 0.4° for each degree outside. The app applies that to the last 24 hours and tonight\'s forecast, then corrects it with your readings. ') +
       'It dresses for the warmest the room gets tonight. ' + (d.station ? `Outside now comes from Bureau stations, the closest being ${d.station.name}, ${d.station.km.toFixed(0)} km away. ` : '') + (d.days.length ? `Tonight's low follows the Bureau's forecast for ${d.town}.` : '');
   }

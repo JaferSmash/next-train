@@ -116,15 +116,33 @@
   }
 
   // ---- what to wear ----
-  // Warmest first. "from" is the lowest whole-degree room temperature for the row. Temperatures and togs follow published sleeping bag charts
-  // (see README). "wear" without a bag is this app's own reading of "dress your baby as you would dress yourself".
-  const WEAR = [
-    { from: 27, tog: null, look: 'nappy', wear: 'Just a nappy', under: 'Leave the sleeping bag off. Undies are fine for a toddler.', bare: null },
-    { from: 24, tog: '0.2', look: 'short', wear: 'Short pyjamas', under: 'just a nappy or a short-sleeve bodysuit', bare: 'short pyjamas, or a nappy and singlet' },
-    { from: 20, tog: '1.0', look: 'long', wear: 'Long-sleeve pyjamas', under: 'a short-sleeve bodysuit, or long sleeves if the room is nearer 20°', bare: 'light long-sleeve pyjamas' },
-    { from: 18, tog: '1.5', look: 'suit', wear: '1.5 tog sleep suit', under: 'long pyjamas and a singlet', bare: 'warm long pyjamas and a singlet' },
-    { from: 16, tog: '2.5', look: 'suit', wear: '2.5 tog sleep suit', under: 'long pyjamas and a singlet', bare: 'warm long pyjamas and a singlet, with a thin blanket as well for a toddler' },
-    { from: -99, tog: '3.5', look: 'puff', wear: '3.5 tog sleep suit', under: 'warm long pyjamas and a singlet', bare: 'hard to keep warm safely, so warm the room if you can' }
+  // Warmest first. "from" is the lowest whole-degree room temperature for the row. Every option in a row suits that room, the first one
+  // leading the screen: {look, tog (sleep suit or sleeping bag), name, more}. Sources are in the README. Options with no tog are this app's
+  // own reading of "dress your baby as you would dress yourself".
+  const OVER = ' tog sleep suit or bag', WEAR = [
+    { from: 27, options: [
+      { look: 'nappy', name: 'Just a nappy' },
+      { look: 'undies', name: 'Undies', more: 'For a toddler.' },
+      { look: 'suit', tog: '0.2', name: 'Nappy and a 0.2' + OVER, more: 'The warmest choice, so only if they need one to settle. Check them more often.' }] },
+    { from: 24, options: [
+      { look: 'short', name: 'Short pyjamas' },
+      { look: 'singlet', name: 'Nappy and singlet' },
+      { look: 'suit', tog: '0.2', name: 'Nappy and a 0.2' + OVER },
+      { look: 'suit', tog: '0.2', name: 'Short-sleeve bodysuit and a 0.2' + OVER, more: 'Better if the room is nearer 24°.' }] },
+    { from: 20, options: [
+      { look: 'long', name: 'Long-sleeve pyjamas', more: 'Light cotton.' },
+      { look: 'suit', tog: '1.0', name: 'Short-sleeve bodysuit and a 1.0' + OVER },
+      { look: 'suit', tog: '0.2', name: 'Long-sleeve pyjamas and a 0.2' + OVER },
+      { look: 'suit', tog: '1.0', name: 'Long-sleeve pyjamas and a 1.0' + OVER, more: 'Better if the room is nearer 20°.' }] },
+    { from: 18, options: [
+      { look: 'suit', tog: '1.5', name: 'Long pyjamas, singlet and a 1.5' + OVER },
+      { look: 'suit', tog: '2.5', name: 'Long pyjamas and a 2.5' + OVER, more: 'No singlet with this one.' },
+      { look: 'long', name: 'Warm long pyjamas and a singlet' }] },
+    { from: 16, options: [
+      { look: 'suit', tog: '2.5', name: 'Long pyjamas, singlet and a 2.5' + OVER },
+      { look: 'long', name: 'Warm long pyjamas, singlet and a thin blanket', more: 'For a toddler.' }] },
+    { from: -99, options: [
+      { look: 'puff', tog: '3.5', name: 'Warm long pyjamas, singlet and a 3.5' + OVER, more: 'Pyjamas alone are too cold here. Warm the room if you can.' }] }
   ];
   const band = c => WEAR.findIndex(w => Math.round(c) >= w.from);
 
