@@ -64,14 +64,14 @@
   }
   // Queensland Government wave buoys: the latest reading at each one
   function parseBuoys(csv, now) {
-    const L = csv.split(/\r?\n/).map(l => l.split(',').map(c => c.trim().replace(/^"|"$/g, ''))), at = L.findIndex(l => l.includes('Site') && l.includes('Hsig'));
+    const L = csv.split(/\r?\n/).map(l => l.split(',').map(c => c.trim().replace(/^"|"$/g, ''))), at = L.findIndex(l => l.includes('Site') && (l.includes('Hs') || l.includes('Hsig')));
     if (at < 0) return [];
-    const c = k => L[at].indexOf(k), best = {};
+    const c = k => L[at].indexOf(k), best = {}, height = c('Hs') < 0 ? c('Hsig') : c('Hs'); // the file has used both names
     for (const l of L.slice(at + 1)) {
-      const t = num(l[c('Seconds')]), h = num(l[c('Hsig')]), lat = num(l[c('Latitude')]), lon = num(l[c('Longitude')]), n = l[c('Site')];
+      const t = num(l[c('Seconds')]), h = num(l[height]), lat = num(l[c('Latitude')]), lon = num(l[c('Longitude')]), n = l[c('Site')];
       if (!n || t === null || h === null || h <= 0 || h > 25 || lat === null || lon === null || now - t * 1000 > 4 * H || t * 1000 > now + H) continue;
       const v = k => { const x = c(k) < 0 ? null : num(l[c(k)]); return x === null || x < 0 ? null : x; };
-      if (!best[n] || t * 1000 > best[n].t) best[n] = { name: n, t: t * 1000, h, lat, lon, period: v('Tp'), dir: v('Direction'), sea: v('SST') };
+      if (!best[n] || t * 1000 > best[n].t) best[n] = { name: n.replace(/ (Mk|TriAxys)\b.*/, ''), t: t * 1000, h, lat, lon, period: v('Tp'), dir: v('Direction'), sea: v('SST') };
     }
     return Object.values(best);
   }

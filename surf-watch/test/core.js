@@ -4,7 +4,7 @@ global.window = {}; require('../app/assets/beaches.js');
 const near = (a, b, e, m) => assert(Math.abs(a - b) <= e, `${m || ''} ${a} is not within ${e} of ${b}`), T = Date.parse('2026-12-28T00:00:00Z');
 
 // the beach list
-for (const b of window.BEACHES) { assert(window.AREAS[b[4]], b[0]); const a = window.AREAS[b[4]]; assert(C.km(b[2], b[3], a[0], a[1]) < 35, b[0] + ' is far from its sea point'); assert(['', 'bay', 'ferry'].includes(b[8])); }
+for (const b of window.BEACHES) { assert(window.AREAS[b[4]], b[0]); const a = window.AREAS[b[4]]; assert(C.km(b[2], b[3], a[0], a[1]) < 35, b[0] + ' is far from its sea point'); assert(['', 'bay', 'ferry', '4wd'].includes(b[8])); }
 assert.equal(new Set(window.BEACHES.map(b => b[0] + b[1])).size, window.BEACHES.length);
 
 // tides, in the form of the Bureau's page
@@ -24,8 +24,8 @@ assert(C.surf(east, row(1, 9, 90), off, 1.5).hi > s.hi); assert(C.surf(east, row
 near(C.swell({ swell: [[3, 8, 100], [4, 10, 60]] }).h, 5, 1e-9); assert.equal(C.swell({ swell: [[3, 8, 100], [4, 10, 60]] }).dir, 60);
 
 // buoys: the newest good reading, ignoring missing (-99.9) and old ones
-const csv = 'Wave data provided by the State of Queensland\nSite, SiteNumber, Seconds, DateTime, Latitude, Longitude, Hsig, Hmax, Tp, Tz, SST, Direction\n' + [['Caloundra', 54, T / 1000 - 3600, 'a', -26.85, 153.15, 0.9, 1.5, 8, 5, 26, 90], ['Caloundra', 54, T / 1000 - 1800, 'b', -26.85, 153.15, 1.1, 2, 9, 5, 26, 95], ['Caloundra', 54, T / 1000 - 600, 'c', -26.85, 153.15, -99.9, -99.9, 9, 5, 26, 95], ['Old', 1, T / 1000 - 90000, 'd', -26, 153, 2, 3, 9, 5, 26, 95]].map(r => r.join(', ')).join('\n');
-const B = C.parseBuoys(csv, T); assert.equal(B.length, 1); assert.equal(B[0].h, 1.1); assert.equal(B[0].dir, 95); assert.deepEqual(C.parseBuoys('<html>busy</html>', T), []);
+const csv = 'Wave data provided by the State of Queensland\nSite, SiteNumber, Seconds, DateTime, Latitude, Longitude, Hs, Hmax, Tp, Tz, SST, Direction\n' + [['Caloundra', 54, T / 1000 - 3600, 'a', -26.85, 153.15, 0.9, 1.5, 8, 5, 26, 90], ['Caloundra', 54, T / 1000 - 1800, 'b', -26.85, 153.15, 1.1, 2, 9, 5, 26, 95], ['Caloundra', 54, T / 1000 - 600, 'c', -26.85, 153.15, -99.9, -99.9, 9, 5, 26, 95], ['Old', 1, T / 1000 - 90000, 'd', -26, 153, 2, 3, 9, 5, 26, 95]].map(r => r.join(', ')).join('\n');
+const B = C.parseBuoys(csv, T); assert.equal(B.length, 1); assert.equal(B[0].h, 1.1); assert.equal(B[0].dir, 95); assert.equal(C.parseBuoys(csv.replace('Hs,', 'Hsig,'), T)[0].h, 1.1); assert.deepEqual(C.parseBuoys('<html>busy</html>', T), []);
 near(C.buoyFix({ h: 1.2, model: 1 }, T, T), 1.2, 1e-9); near(C.buoyFix({ h: 1.2, model: 1 }, T + 12 * H, T), 1.1, 1e-9); near(C.buoyFix({ h: 9, model: 1 }, T, T), 1.6, 1e-9); assert.equal(C.buoyFix({ h: 9, model: 0 }, T, T), 1); assert.equal(C.buoyFix(null, T, T), 1);
 
 // wind

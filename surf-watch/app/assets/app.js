@@ -6,6 +6,7 @@
   const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
   const AREA = {}; for (const [k, a] of Object.entries(window.AREAS)) AREA[k] = { lat: a[0], lon: a[1], tide: a[2], tideName: a[3], zone: a[4], uv: a[5], stations: a[6], tz: a[7] ? 'Australia/Sydney' : 'Australia/Brisbane' };
   const BEACHES = window.BEACHES.map((b, i) => ({ i, name: b[0], place: b[1], lat: b[2], lon: b[3], area: b[4], face: b[5], from: b[6], to: b[7], kind: b[8], a: AREA[b[4]] }));
+  const FERRY = { lat: -27.5245, lon: 153.2845, more: 75 }; // Toondah Harbour, Cleveland, then about 50 minutes on the ferry and 25 across North Stradbroke
   const FAR = 6 * 60; // minutes; further than this from every beach means the app doesn't cover the place
 
   // ---- settings, saved on every change ----
@@ -29,13 +30,13 @@
     // Only beaches that could be within the longest range are asked about
     const L = BEACHES.filter(b => C.km(p.lat, p.lon, b.lat, b.lon) < 500);
     if (!L.length) return Promise.resolve();
-    const url = 'https://router.project-osrm.org/table/v1/driving/' + [p].concat(L).map(x => x.lon.toFixed(4) + ',' + x.lat.toFixed(4)).join(';') + '?sources=0&annotations=duration';
-    const job = within(fetchJson(url), 12000).then(j => { const m = C.parseDrive(j, L.length), min = BEACHES.map(() => null); L.forEach((b, i) => { min[b.i] = m[i]; }); drive = { place: p, at: now(), n: BEACHES.length, min }; put('drive', drive); }).catch(() => { }).then(() => { driving = null; });
+    const url = 'https://router.project-osrm.org/table/v1/driving/' + [p].concat(L, FERRY).map(x => x.lon.toFixed(4) + ',' + x.lat.toFixed(4)).join(';') + '?sources=0&annotations=duration';
+    const job = within(fetchJson(url), 12000).then(j => { const m = C.parseDrive(j, L.length + 1), port = m[L.length], min = BEACHES.map(() => null); L.forEach((b, i) => { min[b.i] = b.kind !== 'ferry' ? m[i] : port === null ? null : port + FERRY.more; }); drive = { place: p, at: now(), n: BEACHES.length, min }; put('drive', drive); }).catch(() => { }).then(() => { driving = null; });
     driving = { p, job };
     return job;
   }
   const known = b => drive && same(drive.place, S.place, 2) && drive.min[b.i] !== null;
-  const minutes = b => known(b) ? drive.min[b.i] : C.roughDrive(C.km(S.place.lat, S.place.lon, b.lat, b.lon)) + (b.kind === 'ferry' ? 60 : 0);
+  const minutes = b => known(b) ? drive.min[b.i] : (b.kind === 'ferry' ? C.roughDrive(C.km(S.place.lat, S.place.lon, FERRY.lat, FERRY.lon)) + FERRY.more : C.roughDrive(C.km(S.place.lat, S.place.lon, b.lat, b.lon)));
   const inRange = () => S.place ? BEACHES.filter(b => minutes(b) <= S.range * 60) : [];
 
   // ---- weather. Each area's data is kept, so changing the range only fetches what's new.
@@ -167,7 +168,7 @@
     $('whenTxt').textContent = whenWords(T); $('slide').value = ahead; $('slide').setAttribute('aria-valuetext', whenWords(T)); $('nowBtn').hidden = !ahead; $('hint').hidden = !!ahead;
     for (const b of $('sort').children) { const on = b.dataset.s === S.sort; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
     X.sort(S.sort === 'wind' ? (a, b) => Math.round(wv(a)) - Math.round(wv(b)) || near(a, b) : S.sort === 'surf' ? (a, b) => sc(b) - sc(a) || near(a, b) : near);
-    $('list').innerHTML = X.map(({ b, x }) => `<button class="beach" data-b="${b.i}"><div class="nm"><span><b>${esc(b.name)}</b> <span class="small">${esc(b.place === b.name ? '' : b.place)}</span></span><span class="small"><span>${drove(b)}${b.kind === 'ferry' ? ' + ferry wait' : ''}</span></span></div>${cells(b, x)}</button>`).join('');
+    $('list').innerHTML = X.map(({ b, x }) => `<button class="beach" data-b="${b.i}"><div class="nm"><span><b>${esc(b.name)}</b> <span class="small">${esc(b.place === b.name ? '' : b.place)}</span></span><span class="small"><span>${drove(b)}${b.kind === 'ferry' ? ' + ferry wait' : b.kind === '4wd' ? ' + sand, 4WD only' : ''}</span></span></div>${cells(b, x)}</button>`).join('');
     const bu = D.buoys.length; $('buoyTxt').textContent = bu ? 'Working now.' : 'Not answering now, so waves are forecast only.';
     $('driveTxt').textContent = L.some(b => !known(b)) ? "It didn't answer, so drive times are rough guesses from distance." : '';
     if (open) page();
@@ -196,7 +197,7 @@
   }
   function page() {
     const b = open, tz = b.a.tz, T = now(), t0 = chosen(), x = at(b, t0), zone = odd(b) ? (tz === 'Australia/Sydney' ? ' Times here are NSW time.' : ' Times here are Queensland time.') : '';
-    $('bName').textContent = b.name; $('bSub').textContent = (b.place === b.name ? '' : b.place + ', ') + drove(b) + ' drive' + (b.kind === 'ferry' ? ' plus the wait for the ferry' : '') + '. ' + whenWords(t0) + ':';
+    $('bName').textContent = b.name; $('bSub').textContent = (b.place === b.name ? '' : b.place + ', ') + drove(b) + ' drive' + (b.kind === 'ferry' ? ' and ferry, plus the wait for it' : b.kind === '4wd' ? ' plus the beach, 4WD only' : '') + '. ' + whenWords(t0) + ':';
     $('bCells').innerHTML = cells(b, x);
     const start = k => midnight(midnight(T, tz) + (k * 24 + 12) * H, tz), from = start(day), to = start(day + 1);
     $('days').innerHTML = [0, 1, 2].map(k => `<button data-d="${k}" class="${k === day ? 'on' : ''}" aria-pressed="${k === day}">${k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : fmt(start(k) + H, { weekday: 'long' }, tz)}</button>`).join('');

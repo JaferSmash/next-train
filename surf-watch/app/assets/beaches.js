@@ -29,14 +29,14 @@ window.AREAS = {
   coffs: [-30.33, 153.17, 'NSW_TP012', 'Coffs Harbour', 'NSW_MW007', 'NSW_PW002', [95729], 1]
 };
 // beach: [name, place, lat, lon, area, way it faces in degrees, swell directions that reach it (from, to), kind]
-// kind: '' open to ocean swell, 'bay' sheltered from it, 'ferry' open to swell and only reached by ferry
+// kind: '' open to ocean swell, 'bay' sheltered from it, 'ferry' open to swell and only reached by ferry, '4wd' open to swell and only reached by driving on the sand
 window.BEACHES = [
   ['Agnes Water', 'Agnes Water', -24.212, 151.906, 'agnes', 60, 10, 110, ''],
   ['Bargara', 'Bundaberg', -24.818, 152.464, 'bargara', 70, 20, 100, 'bay'],
   ['Elliott Heads', 'Bundaberg', -24.922, 152.492, 'elliott', 70, 20, 100, 'bay'],
   ['Torquay', 'Hervey Bay', -25.284, 152.873, 'hervey', 10, 330, 50, 'bay'],
   ['Rainbow Beach', 'Cooloola', -25.902, 153.093, 'rainbow', 45, 20, 100, ''],
-  ['Teewah Beach', 'Cooloola', -26.262, 153.07, 'noosa', 90, 40, 150, ''],
+  ['Teewah Beach', 'Cooloola', -26.262, 153.07, 'noosa', 90, 40, 150, '4wd'],
   ['Noosa Main Beach', 'Noosa', -26.386, 153.090, 'noosa', 10, 0, 80, ''],
   ['Sunshine Beach', 'Noosa', -26.4088, 153.1115, 'noosa', 95, 30, 160, ''],
   ['Peregian Beach', 'Sunshine Coast', -26.481, 153.0985, 'coolum', 90, 30, 160, ''],

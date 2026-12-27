@@ -17,7 +17,7 @@ Local sources come first.
 | Waves now | Queensland Government wave buoys | The forecast is scaled to the nearest buoy within 40 km, by no less than 0.6 and no more than 1.6 times, fading out over a day |
 | Waves later | Open-Meteo marine (Météo-France's model) | Swell and wind waves, hourly |
 | UV | Bureau daily maximum | Spread over the day by the height of the sun, for a clear sky (Madronich 2007 gives the shape, and days the Bureau hasn't forecast) |
-| Drive time | [OSRM](https://project-osrm.org/) on OpenStreetMap | No live traffic. Kept for a week. If it doesn't answer, a rough guess from distance, shown as "about" |
+| Drive time | [OSRM](https://project-osrm.org/) on OpenStreetMap | No live traffic. North Stradbroke is the drive to the Cleveland ferry plus 75 minutes. Kept for a week. If it doesn't answer, a rough guess from distance, shown as "about" |
 
 ## What's a judgement
 - **Surf height** at a beach. Each beach has a direction it faces and a range of swell directions that reach it (in `beaches.js`, set by hand and compared with a coastline map). Waves from outside that range lose height quickly, long-period ones less. Breaking height then follows Komar and Gaunt (1973). It hasn't been checked against surf reports, and it can't see sandbanks.
