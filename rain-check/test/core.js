@@ -89,4 +89,17 @@ const flat = v => [[0, v], [10 * H, v]]; near(C.spotTemps([{ km: 5, temps: [[H, 
   assert(go(none, false, { t: t0 - H / 2, c: 24, rh: 95, wind: 1 }).dry > go(none).dry, 'a humid station reading slows it');
   const damp = air.map(x => [x[0], 20, 99, 0, 0]); w = C.washing(none, damp, t0); assert.equal(w.state, 'no'); assert.equal(w.dry, null);
   assert.equal(C.parseMetAir({ properties: { timeseries: [{ time: '2026-12-27T02:00:00Z', data: { instant: { details: { air_temperature: 28, relative_humidity: 60, wind_speed: 4, cloud_area_fraction: 100 } } } }] } }, -27.47, 153.03)[0][4] < 300, true); }
+// storm clock: rain moving on the radar, then storms in the forecasts
+{ const N = 128, t0 = Date.UTC(2026, 11, 27, 3), blob = (x0, y0, v = 9, w = 12) => { const m = new Uint8Array(N * N); for (let y = y0; y < y0 + w; y++) for (let x = x0; x < x0 + w; x++) if (x >= 0 && y >= 0 && x < N && y < N) m[y * N + x] = v - ((x + y) % 3); return m; };
+  const loop = (dx, dy, x, y, v) => Array.from({ length: 7 }, (_, i) => ({ t: t0 + (i - 6) * 5 * 60e3, map: blob(x + Math.round(dx * (i - 6)), y + Math.round(dy * (i - 6)), v) }));
+  let a = C.arrival(loop(2, 0, 32, 58)); assert(a.at >= t0 + 45 * 60e3 && a.at <= t0 + 55 * 60e3, 'edge is 40 km away at 48 km/h'); assert(a.heavy); assert(Math.abs(a.speed - 48) < 3);
+  a = C.arrival(loop(-2, 0, 32, 58)); assert.equal(a.at, null, 'moving away'); a = C.arrival(loop(2, 0, 32, 20)); assert.equal(a.at, null, 'passes by'); a = C.arrival(loop(0, 1, 58, 58, 4)); assert(a.at === t0 && !a.heavy, 'already here');
+  assert(C.arrival(loop(0, 0, 200, 200)).dry); assert.equal(C.arrival(loop(2, 0, 32, 58).slice(-2)), null);
+  { const px = new Uint8ClampedArray(256 * 256 * 4), i = (129 * 256 + 131) * 4; px.set([255, 0, 0, 255], i); px.set([1, 2, 3, 255], 0); const m = C.rainMap(px); assert.equal(m[64 * N + 65], 12); assert.equal(m.reduce((p, v) => p + (v > 0), 0), 1); }
+  const js = { hourly: { time: [0, 1, 2, 3, 4, 5].map(k => (t0 + k * H) / 1000), precipitation_a: [0, 0, 0, 3, 0, 0], cape_a: [0, 0, 0, 1500, 0, 0], weather_code_a: [0, 0, 0, 65, 0, 0], wind_gusts_10m_a: [10, 10, 70, 10, 10, 10], precipitation_b: [0, 0, 0, 0, 0, 0], weather_code_b: [0, 0, 0, 0, 95, 0] } }, st = C.parseStorms(js, ['a', 'b']);
+  const dry = [0, 1].map(() => ({ rain: Array.from({ length: 72 }, (_, i) => ({ a: t0 + i * H, b: t0 + (i + 1) * H, mm: i === 5 ? 2 : 0 })) })), end = t0 + 72 * H;
+  let c = C.stormClock(dry, st, null, t0, end); assert.equal(c.rain.t, t0 + 5 * H); assert(c.rain.sure); assert.equal(c.storm.t, t0 + 2 * H); assert.equal(c.bad.t, t0 + H); assert.equal(c.bad.why, 'strong wind');
+  c = C.stormClock(dry, st, { t: t0, at: t0 + 20 * 60e3, heavy: true }, t0 + 60e3, end); assert(c.rain.radar && c.rain.t === t0 + 20 * 60e3 && c.bad.why === 'heavy rain'); assert.equal(C.stormClock(dry, st, { t: t0 - H, at: t0, heavy: true }, t0, end).rain.radar, false, 'old radar ignored');
+  c = C.stormClock([{ daily: true, rain: [], days: [{ a: t0, b: t0 + 24 * H, words: 'Showers. Possible storm.', pop: 60 }] }].concat(dry), [], null, t0, end); assert(c.said && !c.storm && !c.models);
+  assert.equal(C.washing(dry, Array.from({ length: 73 }, (_, i) => [t0 + i * H, 28, 50, 4, 700]), t0, null, false, t0 + 20 * 60e3).state, 'no'); }
 console.log('all passed');
