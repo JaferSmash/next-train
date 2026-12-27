@@ -196,13 +196,16 @@
   };
   $('hits').onclick = e => { const b = e.target.closest('[data-i]'), h = b && hits[b.dataset.i]; if (h) { shut(); setPlace({ name: h.name, lat: h.lat, lon: h.lon }); } };
 
-  // ---- updates: on Android 12 and later a new version installs when the app leaves the screen, otherwise there's a button ----
+  // ---- updates: on Android 12 and later, once the person has allowed installs, a new version downloads by itself and
+  // installs when the app leaves the screen. Otherwise there's a button. ----
   const NV = window.Native; let upd = null, act = null, checked = 0;
   const banner = (t, b, f) => { $('updTxt').textContent = t; $('updGo').textContent = b || ''; $('updGo').hidden = !b; act = f; $('upd').hidden = !t; };
   function updates() {
+    if (!NV) return;
+    if (NV.canInstallQuietly() && !NV.canInstall()) return banner('Allow Tog Tonight to install its own updates. You only need to do this once.', 'Allow', () => NV.allowInstalls());
     if (!upd) return banner('');
     const v = 'Version ' + upd.versionName;
-    if (NV.canInstallQuietly() && NV.canInstall() && NV.refused() !== upd.versionCode) { NV.prepareUpdate(upd.file, upd.versionCode); return banner(v + ' will install when you leave the app. ' + (upd.notes || '')); }
+    if (NV.canInstallQuietly() && NV.refused() !== upd.versionCode) { NV.prepareUpdate(upd.file, upd.versionCode); return banner(v + ' will install when you leave the app. ' + (upd.notes || '')); }
     banner(v + ' is ready. ' + (upd.notes || ''), 'Update', () => NV.installUpdate(upd.file));
   }
   window.onUpdateInfo = t => { try { const u = JSON.parse(t); if (u.versionCode > NV.versionCode()) { upd = u; updates(); } } catch (e) { } };
@@ -213,6 +216,6 @@
   const last = get('last', null); if (last && S.place && same(last.place, S.place) && now() - last.at < 24 * H) D = last;
   let started = 0;
   const start = () => { started = now(); if (S.place) { if (S.place.gps) load(); refresh(); } };
-  window.onShow = () => { if (NV && now() - checked > 10 * 60e3) { checked = now(); NV.checkUpdate(); } if (now() - started > 10 * 60e3) start(); else draw(); };
-  draw(); if (S.place) start(); else { started = now(); gps(); }
+  window.onShow = () => { updates(); if (NV && now() - checked > 10 * 60e3) { checked = now(); NV.checkUpdate(); } if (now() - started > 10 * 60e3) start(); else draw(); };
+  updates(); draw(); if (S.place) start(); else { started = now(); gps(); }
 })();

@@ -20,7 +20,7 @@ function answer(u) {
     p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
     await p.exposeFunction('_f', async (id, url) => { try { const r = answer(new URL(url)); return [true, typeof r === 'string' ? r : JSON.stringify(r)]; } catch (e) { return [false, e.message]; } });
     await p.exposeFunction('_now', () => NOW);
-    await p.addInitScript(() => { window.Native = { fetch: (i, u) => _f(i, u).then(r => onFetch(i, ...r)), getLocation: () => setTimeout(() => window.denied ? onLocationError('Location permission is off.') : onLocation(-27.16, 152.96, 'Burpengary'), 20), checkUpdate: () => { }, versionCode: () => 1, canInstall: () => false, canInstallQuietly: () => true, refused: () => 0, installUpdate: f => { window.tapped = f; } }; });
+    await p.addInitScript(() => { window.Native = { fetch: (i, u) => _f(i, u).then(r => onFetch(i, ...r)), getLocation: () => setTimeout(() => window.denied ? onLocationError('Location permission is off.') : onLocation(-27.16, 152.96, 'Burpengary'), 20), checkUpdate: () => { }, versionCode: () => 1, canInstall: () => !!window.allowed, allowInstalls: () => { window.allowed = true; onShow(); }, canInstallQuietly: () => !window.oldPhone, refused: () => window.no || 0, prepareUpdate: (f, v) => { window.prepared = [f, v]; }, installUpdate: f => { window.tapped = f; } }; });
     const url = 'file://' + path.resolve(__dirname, '../app/assets/index.html'), T = s => p.innerText(s), at = async (n, v, m = 'ok') => { NOW = n; base = v; mode = m; await p.addInitScript(x => { window.TEST_NOW = x; }, n); await p.goto(url); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent)); };
     const flat = async () => assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no sideways scroll');
     const eve = Date.UTC(2026, 11, 27, 6, 40);
@@ -49,7 +49,10 @@ function answer(u) {
     mode = 'down'; await p.click('#refresh'); await p.waitForFunction(() => !document.getElementById('msg').hidden); assert.match(await T('#msg'), /Couldn't reach/); assert.equal(await T('#wear'), 'Short pyjamas'); mode = 'ok';
     // place search, update button, blocked location on first run
     await p.click('#place'); await p.fill('#q', 'Burp'); await p.click('.hit'); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent));
-    await p.evaluate(() => onUpdateInfo('{"versionCode":2,"versionName":"1.1","file":"x.apk"}')); await p.click('#updGo'); assert.equal(await p.evaluate(() => tapped), 'x.apk');
+    assert.match(await T('#updTxt'), /only need to do this once/); await p.click('#updGo'); assert(!await p.isVisible('#upd'));
+    await p.evaluate(() => onUpdateInfo('{"versionCode":2,"versionName":"1.1","file":"x.apk"}')); assert.match(await T('#updTxt'), /1\.1 will install when you leave/); assert(!await p.isVisible('#updGo')); assert.deepEqual(await p.evaluate(() => prepared), ['x.apk', 2]);
+    await p.evaluate(() => { no = 2; onShow(); }); await p.click('#updGo'); assert.equal(await p.evaluate(() => tapped), 'x.apk'); // Android refused the quiet install
+    await p.evaluate(() => { no = 0; oldPhone = true; onShow(); }); assert.equal(await T('#updGo'), 'Update');
     await p.evaluate(() => localStorage.clear()); await p.addInitScript(() => { window.denied = true; }); await p.goto(url); await p.waitForFunction(() => /permission is off/.test(document.getElementById('msg').textContent)); assert(!await p.isVisible('#main'));
     assert.deepEqual(errs, []); await ctx.close();
   }

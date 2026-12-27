@@ -2,7 +2,7 @@
 
 A small, ad-free Android app that says what a baby or toddler should wear to bed tonight: the clothes, the sleeping bag tog, and what goes underneath.
 
-**Download:** [TogTonight.apk](https://github.com/JaferSmash/next-train/raw/main/tog-tonight/TogTonight.apk). Open the link on an Android phone and allow the install. After that, the app offers new versions itself.
+**Download:** [TogTonight.apk](https://github.com/JaferSmash/next-train/raw/main/tog-tonight/TogTonight.apk). Open the link on an Android phone and allow the install. After that, the app updates itself: on Android 12 and later, new versions download when you open it and install when you leave it, once you've allowed that.
 
 It's a guide, not medical advice. Feel their tummy or back: warm is right, hot or sweaty means take a layer off.
 
