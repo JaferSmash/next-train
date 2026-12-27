@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tog Tonight</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#191919;--mute:#666;--line:#e7e7e7;--card:#f4f3f9;--out:#257de0;--room:#f47230;--btn:#4b3fa7;--skin:#e3b08c;--hair:#6d4a35;--cloth:#7d74d6;--cloth2:#4b3fa7;--nappy:#fff;--edge:#8d8aa0}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--ink:#efefef;--mute:#a3a3a3;--line:#303030;--card:#1e1d28;--out:#338ced;--room:#e76624;--btn:#5d50c4;--cloth:#8a80e6;--cloth2:#5d50c4;--nappy:#f3f3f3}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0 auto;max-width:640px;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Roboto",sans-serif;padding-bottom:40px}
+button,input{font:inherit;color:inherit}
+button{font-size:15px;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--card);min-height:44px;padding:0 14px}
+button.primary{background:var(--btn);border-color:var(--btn);color:#fff}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--out);outline-offset:2px}
+.small{font-size:14px;color:var(--mute)}
+header{display:flex;align-items:center;gap:8px;padding:12px 16px 8px}
+#place{flex:1;text-align:left;background:none;border:0;padding:4px 0;font-weight:400;line-height:1.25}
+#place b{display:block;font-size:20px;overflow-wrap:anywhere}
+#msg,#upd{margin:0 16px 12px;padding:10px 14px;border-radius:10px;background:var(--card)}
+#upd{display:flex;align-items:center;gap:10px}#upd span{flex:1}
+section{padding:18px 16px;border-top:1px solid var(--line)}
+h2{font-size:18px;margin:0 0 8px}h3{font-size:16px;margin:24px 0 6px}
+#hero{display:flex;align-items:center;gap:12px}
+#pic{flex:none}#hero svg{display:block;width:124px}
+#hero h1{font-size:34px;line-height:1.08;letter-spacing:-.7px;margin:2px 0 0;overflow-wrap:break-word}
+#hero h1.longer{font-size:25px;letter-spacing:-.3px}#more{margin-top:4px}
+#rows{margin:14px 0 10px}#rows h2{margin-bottom:2px}
+.opt{display:flex;align-items:center;gap:14px;padding:8px 0;border-top:1px solid var(--line)}.opt svg{width:52px;flex:none}
+.any{margin-bottom:8px}
+.row{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+#later,#warn{margin-top:4px;padding:12px 14px;border-radius:10px;background:var(--card)}#later{margin-top:10px}
+.temps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
+.temps b{display:block;font-size:26px;line-height:1.2}
+.wide{width:100%}.gap{margin-top:12px}
+.chartTitle{font-weight:700;margin:6px 0 4px}
+#chart svg{display:block;width:100%;height:auto;touch-action:pan-y}
+#chart svg text{fill:var(--mute);font-size:12px}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px}.key i{display:inline-block;width:14px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.read{min-height:22px}
+details{margin-top:6px}summary{min-height:44px;padding:10px 0;font-weight:600;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 8px 8px 0;border-top:1px solid var(--line);vertical-align:top}th{font-size:13px;color:var(--mute)}
+#ladder td:first-child{white-space:nowrap;font-weight:700}#ladder tr.on td{background:var(--card)}#ladder tr.on td:first-child{box-shadow:inset 4px 0 var(--btn)}#ladder td:first-child,#ladder th:first-child{padding-left:12px}
+.page{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5}
+.page.open{display:flex}
+.page .in{width:100%;max-width:640px;margin:0 auto;padding:14px 16px 40px;overflow:auto;flex:1}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.top h2{margin:0;font-size:22px}
+.page input[type=text]{width:100%;min-height:48px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+#useGps{margin-bottom:12px}
+.hit{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0;font-weight:400}.hit b{display:block}
+.seg{display:flex;gap:8px}.seg button{flex:1;padding:6px}.seg button.on{background:var(--btn);border-color:var(--btn);color:#fff}
+.step{display:flex;align-items:center;gap:10px;margin:10px 0}.step b{flex:1;text-align:center;font-size:26px}.step button{width:64px;font-size:24px;padding:0}
+ul{padding-left:20px;margin:8px 0}li{margin:6px 0}
+</style>
+</head>
+<body>
+<header>
+  <button id="place" aria-label="Change location"><b id="pName"></b><span class="small" id="pSub"></span></button>
+  <button id="refresh">Refresh</button>
+</header>
+<div id="upd" hidden><span id="updTxt"></span><button class="primary" id="updGo">Update</button></div>
+<div id="msg" role="status" hidden></div>
+<main id="main" hidden>
+<section>
+  <div id="hero"><div id="pic"></div><div><div class="small" id="when"></div><h1 id="wear"></h1><div class="small" id="more"></div></div></div>
+  <div id="rows"></div>
+  <div id="warn"></div>
+  <div id="later" hidden></div>
+</section>
+<section>
+  <h2>The bedroom tonight</h2>
+  <div class="temps" id="temps"></div>
+  <button class="primary wide" data-open="roomPage" id="roomBtn"></button>
+  <div class="small gap" id="roomNote"></div>
+  <div id="chart" class="gap"></div>
+</section>
+<section>
+  <h2>When you check on them</h2>
+  <div>Feel their tummy or back. Warm is right. Hot, sweaty or clammy means take a layer off. Cool means add one. Cool hands and feet are normal.</div>
+  <div class="gap">Nothing on their head, and no loose bedding near a baby.</div>
+  <button class="wide gap" data-open="infoPage">Every temperature, and where this comes from</button>
+</section>
+</main>
+<div id="locPage" class="page"><div class="in">
+  <div class="top"><h2>Location</h2><button data-close>Done</button></div>
+  <button class="primary wide" id="useGps">Use where I am now</button>
+  <input type="text" id="q" placeholder="Search for a suburb or town" autocomplete="off" aria-label="Search for a suburb or town">
+  <div id="hits"></div>
+</div></div>
+<div id="roomPage" class="page"><div class="in">
+  <div class="top"><h2>The bedroom</h2><button data-close>Done</button></div>
+  <h3>Bedtime</h3><div class="step" id="bedStep"></div>
+  <h3>Overnight the room has</h3>
+  <div class="seg" id="mode"><button data-m="open">Windows or a fan</button><button data-m="ac">Aircon or heater</button></div>
+  <div id="acBox"><h3>It keeps the room at</h3><div class="step" id="acStep"></div><div class="small">Use what a thermometer near the cot says if you can. It can differ from the number on the remote.</div></div>
+  <div id="readBox"><h3>What does a room thermometer say now?</h3>
+    <div class="step" id="readStep"></div><button class="primary wide" id="readSave"></button>
+    <div class="small gap">Without a reading, the room is guessed from the weather outside. Each reading teaches the app how warm this room runs.</div>
+    <div id="readList" class="gap"></div></div>
+</div></div>
+<div id="infoPage" class="page"><div class="in">
+  <div class="top"><h2>Every temperature</h2><button data-close>Back</button></div>
+  <table id="ladder"></table>
+  <p class="small">Tog is how warm a sleeping bag or sleep suit is. Brands differ, so if yours has its own chart, follow that. The choices without a tog number, and all of those above 27°, are this app's reading of the guidance below rather than one official chart.</p>
+  <h3>Safe sleep</h3>
+  <ul>
+    <li>Getting too hot raises the risk of sudden unexpected death in babies, so when unsure, dress lighter and check.</li>
+    <li>On their back, face and head uncovered. No hats, hoods or beanies.</li>
+    <li>A sleeping bag needs a fitted neck, armholes or sleeves, no hood, and the right size.</li>
+    <li>If you wrap, count the wrap as a layer: only a nappy and singlet under it in warm weather. Stop wrapping at the first signs of rolling.</li>
+    <li>On hot nights a fan or aircon is fine, not blowing straight at them.</li>
+    <li>For a premature, very young or unwell baby, ask your child health nurse or doctor. Healthdirect is 1800 022 222, day or night.</li>
+  </ul>
+  <h3>How the room is worked out</h3>
+  <div id="how"></div>
+  <h3>Where it comes from</h3>
+  <p class="small">Safe sleep: Red Nose Australia, raisingchildren.net.au, Pregnancy Birth and Baby. Togs: ergoPouch, Love to Dream and Baby Bunting charts, with baby go and daynurseries.co.uk for above 27° and for 1.5 tog. Room: a Queensland University of Technology study of 77 Brisbane houses. Weather: Bureau of Meteorology, Open-Meteo.com (CC BY 4.0) and MET Norway. None of them is connected with this app, and it isn't medical advice.</p>
+</div></div>
+<script src="core.js"></script>
+<script src="places.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
