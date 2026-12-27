@@ -4,11 +4,14 @@ const out = process.argv[2] || '.', NOW = Date.UTC(2026, 11, 27, 7, 40), off = 1
 const truth = t => { const h = new Date(t + off).getUTCHours(), d = Math.floor((t + off) / (24 * H)); return [h >= 14 && h <= 17 && d % 2 === 0 ? [2, 8.4, 3, .6][h - 14] : 0, 24 + 6 * Math.sin((h - 9) / 24 * 2 * Math.PI)]; };
 const bias = { ecmwf_ifs025: [1, .5], ukmo_seamless: [.8, 1], gfs_seamless: [2, 2], icon_seamless: [.5, 1.2], jma_seamless: [.2, 2.5], gem_seamless: [1.6, 1.5], meteofrance_seamless: [1.2, .8], cma_grapes_global: [0, 3] };
 const f2 = n => String(n).padStart(2, '0'), st = t => { const d = new Date(t); return d.getUTCFullYear() + f2(d.getUTCMonth() + 1) + f2(d.getUTCDate()) + f2(d.getUTCHours()) + f2(d.getUTCMinutes()) + '00'; };
-let mode = 'ok';
+let mode = 'ok', pictures = {};
 function answer(u) {
   if (mode === 'down') throw new Error('offline');
   if (mode === 'nogauge' && u.host.includes('bom.gov')) throw new Error('HTTP 403');
   const q = u.searchParams;
+  if (u.pathname.includes('.loop.shtml')) { if (mode === 'noradar') throw new Error('HTTP 503'); const k = u.pathname.match(/IDR66([BCD])/); if (!k) throw new Error('HTTP 404'); const end = { B: NOW - 5 * 60e3, C: NOW - 40 * 60e3, D: Date.UTC(2026, 11, 26, 23) }[k[1]], step = { B: 5 * 60e3, C: H, D: 24 * H }[k[1]]; return Array.from({ length: 7 }, (_, i) => `theImageNames[${i}] = "/radar/IDR66${k[1]}.T.${st(end - (6 - i) * step).slice(0, 12)}.png";`).join('\n'); }
+  if (u.pathname.startsWith('/radar/')) return pictures[u.pathname[12]];
+  if (q.get('latitude') && q.get('latitude').includes(',')) return q.get('latitude').split(',').map(() => ({ hourly: { time: [NOW / 1000 - 80 * 3600, NOW / 1000 + 7200], temperature_2m: [25, 25] } }));
   if (u.host.includes('open-meteo') && u.pathname.endsWith('/forecast')) {
     const m = q.get('models').split(','); if (mode === 'badmodel' && m.length > 1) throw new Error('HTTP 400');
     if (mode === 'badmodel' && m[0] === 'cma_grapes_global') throw new Error('HTTP 400');
@@ -24,17 +27,18 @@ function answer(u) {
   throw new Error('HTTP 503');
 }
 (async () => {
-  const b = await chromium.launch();
+  const b = await chromium.launch(), art = await b.newPage();
+  for (const [k, c] of [['B', 'rgb(127,254,255)'], ['C', 'rgb(127,178,255)'], ['D', 'rgb(127,254,255)']]) pictures[k] = await art.evaluate(c => { const e = document.createElement('canvas'); e.width = e.height = 512; const g = e.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 512, 512); return e.toDataURL().split(',')[1]; }, c);
   for (const [name, scheme] of [['light', 'light'], ['dark', 'dark']]) {
     mode = 'ok';
     const p = await b.newPage({ viewport: { width: 390, height: 800 }, colorScheme: scheme }), errs = [];
     p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
     await p.exposeFunction('_f', async (id, url) => { try { const r = answer(new URL(url)); return [true, typeof r === 'string' ? r : JSON.stringify(r)]; } catch (e) { return [false, e.message]; } });
-    await p.addInitScript(n => { window.TEST_NOW = n; window.Native = { fetch: (i, u) => _f(i, u).then(r => onFetch(i, ...r)), getLocation: () => setTimeout(() => onLocation(-27.47, 153.03, 'Brisbane'), 50), checkUpdate() { }, versionCode: () => 1 }; }, NOW);
+    await p.addInitScript(n => { window.TEST_NOW = n; window.Native = { fetch: (i, u) => _f(i, u).then(r => onFetch(i, ...r)), fetchImage: (i, u) => _f(i, u).then(r => onFetch(i, ...r)), getLocation: () => setTimeout(() => onLocation(-27.47, 153.03, 'Brisbane'), 50), checkUpdate() { }, versionCode: () => 1 }; }, NOW);
     const url = 'file://' + path.resolve(__dirname, '../app/assets/index.html'), T = s => p.textContent(s);
     await p.goto(url); await p.screenshot({ path: `${out}/${name}-0.png` });
     await p.click('#useGps'); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent));
-    assert.match(await T('#pastSub'), /Measured at Brisbane/); console.log('24h', await T('#pastBig'), '| next', await T('#nextBig'), await T('#nextSub'));
+    assert.match(await T('#pastSub'), /At your spot, in the 24 hours.*about \d+ to \d+ mm on the 500 m square/); console.log('24h', await T('#pastBig'), '| next', await T('#nextBig'), await T('#nextSub'));
     assert.match(await T('.src'), /^\s*1\s*ECMWF/);
     await p.click('#pastSeg [data-h=c]'); await p.fill('#pastCus input', '48'); assert.match(await T('#pastSub'), /48 hours/);
     await p.click('#nextSeg [data-h=c]'); await p.click('#nextCus [data-d="1"]'); assert.match(await T('.src .vals'), /Next 25 h/);
@@ -51,7 +55,8 @@ function answer(u) {
     mode = 'nogauge'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#rankNote'), /weaker check/); assert.match(await T('#pastSub'), /Estimated by/); assert.match(await T('#sources'), /Bureau rain gauges \(HTTP 403\)/); assert.match(await T('#nextSub'), /closest to the other/);
     await p.screenshot({ path: `${out}/${name}-3.png` });
     mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
-    mode = 'down'; await p.click('#refresh'); await p.waitForTimeout(400); assert.match(await T('#msg'), /These numbers are from/); assert.match(await T('#pastSub'), /Measured/);
+    mode = 'noradar'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#pastSub'), /Worked out for your spot from the gauges below/); mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
+    mode = 'down'; await p.click('#refresh'); await p.waitForTimeout(400); assert.match(await T('#msg'), /These numbers are from/); assert.match(await T('#pastSub'), /At your spot/);
     assert.deepEqual(errs, []); await p.close();
   }
   await b.close(); console.log('screens passed');

@@ -18,6 +18,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
@@ -88,11 +89,17 @@ public class MainActivity extends Activity {
                 if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
             }
         } catch (SecurityException e) { }
-        if (best != null && System.currentTimeMillis() - best.getTime() < 2 * 60 * 1000) { send(best); return; }
-        final LocationListener[] ll = new LocationListener[1];
-        final boolean[] done = {false};
-        ll[0] = new LocationListener() {
-            public void onLocationChanged(Location l) { if (!done[0]) { done[0] = true; lm.removeUpdates(this); send(l); } }
+        // A fix within 100 m is good enough. Otherwise take the best one that arrives in 8 seconds, or the first within 25.
+        if (best != null && System.currentTimeMillis() - best.getTime() < 2 * 60 * 1000 && best.getAccuracy() <= 100) { send(best); return; }
+        final Location old = best;
+        final Location[] got = new Location[1];
+        final boolean[] state = {false, false}; // finished, 8 seconds passed
+        final LocationListener ll = new LocationListener() {
+            public void onLocationChanged(Location l) {
+                if (state[0]) return;
+                if (got[0] == null || l.getAccuracy() < got[0].getAccuracy()) got[0] = l;
+                if (got[0].getAccuracy() <= 100 || state[1]) { state[0] = true; lm.removeUpdates(this); send(got[0]); }
+            }
             public void onStatusChanged(String p, int st, Bundle x) { }
             public void onProviderEnabled(String p) { }
             public void onProviderDisabled(String p) { }
@@ -100,17 +107,20 @@ public class MainActivity extends Activity {
         boolean any = false;
         for (String pr : new String[]{LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER}) {
             try {
-                if (lm.isProviderEnabled(pr)) { lm.requestLocationUpdates(pr, 0, 0, ll[0], Looper.getMainLooper()); any = true; }
+                if (lm.isProviderEnabled(pr)) { lm.requestLocationUpdates(pr, 0, 0, ll, Looper.getMainLooper()); any = true; }
             } catch (SecurityException | IllegalArgumentException e) { }
         }
         if (!any) { js("onLocationError('Location is turned off on this phone. Turn it on, or search for a place.')"); return; }
-        final Location old = best;
         ui.postDelayed(() -> {
-            if (done[0]) return;
-            done[0] = true; lm.removeUpdates(ll[0]);
+            state[1] = true;
+            if (!state[0] && got[0] != null) { state[0] = true; lm.removeUpdates(ll); send(got[0]); }
+        }, 8000);
+        ui.postDelayed(() -> {
+            if (state[0]) return;
+            state[0] = true; lm.removeUpdates(ll);
             if (old != null && System.currentTimeMillis() - old.getTime() < 60 * 60 * 1000) send(old);
             else js("onLocationError('Could not find your location. Try again near a window, or search for a place.')");
-        }, 20000);
+        }, 25000);
     }
 
     void send(Location l) {
@@ -146,12 +156,15 @@ public class MainActivity extends Activity {
 
     class Bridge {
         @JavascriptInterface public void getLocation() { ui.post(MainActivity.this::locate); }
-        @JavascriptInterface public void fetch(int id, String url) {
+        @JavascriptInterface public void fetch(int id, String url) { load(id, url, false); }
+        @JavascriptInterface public void fetchImage(int id, String url) { load(id, url, true); }
+        void load(int id, String url, boolean image) {
             new Thread(() -> {
                 try {
                     URL u = new URL(url);
                     if (!"https".equals(u.getProtocol()) || !HOSTS.contains(u.getHost())) throw new Exception("Host not allowed");
-                    js("onFetch(" + id + ",true," + JSONObject.quote(new String(get(url), "UTF-8")) + ")");
+                    byte[] b = get(url);
+                    js("onFetch(" + id + ",true," + JSONObject.quote(image ? Base64.encodeToString(b, Base64.NO_WRAP) : new String(b, "UTF-8")) + ")");
                 } catch (Exception e) {
                     js("onFetch(" + id + ",false," + JSONObject.quote(String.valueOf(e.getMessage())) + ")");
                 }

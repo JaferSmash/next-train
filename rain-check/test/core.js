@@ -25,4 +25,19 @@ const obs = {}, wrong = {}; for (let i = 1; i <= 72; i++) { obs[i * H] = [i % 9 
 assert.equal(C.score(obs, obs).score, 100); assert(C.score(wrong, obs).score < 60);
 assert.equal(C.score({ [H]: [0, 25] }, obs), null);
 assert.deepEqual(C.rank([{ id: 1 }, { id: 2, acc: { exact: .5 } }, { id: 3, acc: { exact: .9 } }]).map(x => x.id), [3, 2, 1]);
+// radar: known colours, captions skipped, and places on the picture
+const px = (...c) => c.concat(Array(25 - c.length).fill([192, 192, 192, 255])).flat(), mid = c => { const a = Array(25).fill([255, 255, 255, 0]); a[12] = c; return a.flat(); };
+assert.equal(C.readBin(mid([127, 178, 255, 255])), 4); assert.equal(C.readBin(mid([192, 192, 192, 255])), 0); assert.equal(C.readBin(px()), null);
+const bne = C.radarsNear(-27.47, 153.03)[0]; assert.equal(bne.id, '66'); assert.deepEqual(C.pixel(bne, bne.lat, bne.lon), [256, 256]);
+const north = C.pixel(bne, bne.lat + 0.4497, bne.lon); assert(north[0] === 256 && Math.abs(north[1] - 156) <= 1);
+// rain at the spot: the gauge picks the value inside the radar's range, and part days follow the gauge's timing
+const nine = Date.UTC(2026, 11, 26, 23), hoursTo = (e, n, f) => Array.from({ length: n }, (_, i) => ({ a: e - (n - i) * H, b: e - (n - i - 1) * H, mm: f(e - (n - i - 1) * H) }));
+const end = nine + 8 * H, G = [{ km: 5, lastRain: end, rain: hoursTo(end, 80, t => t === end ? 2 : t === nine - H ? 4 : 0) }];
+const rad = { hour: { t: end, bin: 3 }, since: { t: end, bin: 3 }, days: [{ t: nine, bin: 4 }, { t: nine - 24 * H, bin: 0 }, { t: nine - 48 * H, bin: 0 }, { t: nine - 72 * H, bin: null }] };
+assert.deepEqual([C.spotRain(rad, G, 1).mm, C.spotRain(rad, G, 1).lo], [5, 5]);
+near(C.spotRain(rad, G, 24).mm, 15); assert.equal(C.spotRain(rad, G, 8).mm, 5); near(C.spotRain(rad, G, 72).mm, 15);
+assert.equal(C.spotRain(null, G, 24).mm, 6); assert.equal(C.spotRain(null, G, 24).radar, false); assert.equal(C.spotRain(null, [], 24), null);
+assert.equal(C.spotRain({ ...rad, days: [] }, G, 24).radar, false);
+// temperature carried from a gauge to a spot the model says is 2 degrees cooler
+const flat = v => [[0, v], [10 * H, v]]; near(C.spotTemps([{ km: 5, temps: [[H, 25]] }], [flat(20), flat(22)])[0][1], 23);
 console.log('all passed');

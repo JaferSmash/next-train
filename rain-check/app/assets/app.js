@@ -13,17 +13,17 @@
 
   // ---- network ----
   let fid = 0; const waiting = {};
-  function fetchText(url) {
+  function fetchText(url, image) {
     if (!window.Native) return Promise.reject(new Error('Only works in the app'));
-    return new Promise((ok, no) => { waiting[++fid] = [ok, no]; window.Native.fetch(fid, url); });
+    return new Promise((ok, no) => { waiting[++fid] = [ok, no]; image ? window.Native.fetchImage(fid, url) : window.Native.fetch(fid, url); });
   }
   window.onFetch = (id, good, text) => { const w = waiting[id]; delete waiting[id]; if (w) good ? w[0](text) : w[1](new Error(text)); };
   const fetchJson = url => fetchText(url).then(JSON.parse);
 
   // ---- loading ----
   let D = null, run = 0, pending = 0;
-  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], tz: null });
-  const same = (a, b) => a && b && C.km(a.lat, a.lon, b.lat, b.lon) < 0.5;
+  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, temps: [], tz: null });
+  const same = (a, b) => a && b && C.km(a.lat, a.lon, b.lat, b.lon) < 0.25;
   const cell = p => p.lat.toFixed(1) + ',' + p.lon.toFixed(1);
 
   function load() {
@@ -55,7 +55,8 @@
     const st = C.states(p.lat, p.lon);
     if (st.length) {
       job('Bureau forecast', fetchJson('https://api.weather.bom.gov.au/v1/locations/' + C.geohash(p.lat, p.lon, 6) + '/forecasts/hourly').then(j => add(C.parseBomHourly(j))));
-      job('Bureau rain gauges', gauges(p, st, T).then(g => { N.gauges = g; }));
+      job('Bureau rain gauges', gauges(p, st, T).then(g => { N.gauges = g; N.temps = C.spotTemps(g, null); return spotModel(p, g).then(m => { N.temps = C.spotTemps(g, m); }).catch(() => { }); }));
+      if (C.radarsNear(p.lat, p.lon).length) job('Bureau rain radar', radar(p).then(r => { N.radar = r; }));
     }
     pending = jobs.length; status();
     Promise.all(jobs).then(() => {
@@ -83,11 +84,39 @@
       }
       if (c) all = all.concat(c.l);
     }
-    const near = all.filter(s => s.rain).map(s => Object.assign({ km: C.km(p.lat, p.lon, s.lat, s.lon) }, s)).filter(s => s.km <= 80).sort((a, b) => a.km - b.km).slice(0, 5);
+    const near = all.filter(s => s.rain).map(s => Object.assign({ km: C.km(p.lat, p.lon, s.lat, s.lon) }, s)).filter(s => s.km <= 80).sort((a, b) => a.km - b.km).slice(0, 6);
     const got = await Promise.all(near.map(s => fetchJson('https://reg.bom.gov.au/fwo/ID' + s.state + '60910/ID' + s.state + '60910.' + s.wmo + '.json')
-      .then(j => Object.assign({ wmo: s.wmo, name: s.name, km: s.km }, C.parseGauge(j))).catch(e => { err = e; return null; })));
+      .then(j => Object.assign({ wmo: s.wmo, name: s.name, km: s.km, lat: s.lat, lon: s.lon }, C.parseGauge(j))).catch(e => { err = e; return null; })));
     if (err && !got.some(Boolean)) throw err;
-    return got.filter(g => g && g.rain.length && T - g.lastRain < 3 * H).slice(0, 3);
+    return got.filter(g => g && g.rain.length && T - g.lastRain < 3 * H).slice(0, 4);
+  }
+
+  // Model temperatures at the spot and at each gauge, to carry the readings across to the spot
+  const spotModel = (p, g) => !g.length ? Promise.resolve(null) : fetchJson('https://api.open-meteo.com/v1/forecast?latitude=' + [p].concat(g).map(x => x.lat.toFixed(4)).join(',') +
+    '&longitude=' + [p].concat(g).map(x => x.lon.toFixed(4)).join(',') + '&hourly=temperature_2m&past_days=3&forecast_days=2&timeformat=unixtime')
+    .then(j => j.map(x => x.hourly.time.map((t, i) => [t * 1000, C.num(x.hourly.temperature_2m[i])]).filter(v => v[1] !== null)));
+
+  // Reads the Bureau's rainfall pictures at the exact spot. Tries the next radar if the closest is off the air.
+  async function radar(p) {
+    let err = null;
+    for (const r of C.radarsNear(p.lat, p.lon).slice(0, 2)) {
+      const [x, y] = C.pixel(r, p.lat, p.lon), list = k => fetchText('https://reg.bom.gov.au/products/IDR' + r.id + k + '.loop.shtml').then(C.radarImages);
+      const read = async i => i ? { t: i.t, bin: C.readBin(await square(await fetchText('https://reg.bom.gov.au' + i.path, true), x, y)) } : null;
+      try {
+        const [b, c, d] = await Promise.all([list('B'), list('C'), list('D')]);
+        const [hour, since, ...days] = await Promise.all([read(b[b.length - 1]), read(c[c.length - 1]).catch(() => null)].concat(d.slice(-4).map(i => read(i).catch(() => ({ t: i.t, bin: null })))));
+        if (hour && hour.bin !== null && now() - hour.t < 1.5 * H) return { id: r.id, hour, since: since && since.bin !== null ? since : null, days };
+        err = new Error('out of date');
+      } catch (e) { err = e; }
+    }
+    throw err;
+  }
+  function square(b64, x, y) {
+    return new Promise((ok, no) => {
+      const im = new Image(); im.onerror = () => no(new Error('unreadable picture'));
+      im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'); g.drawImage(im, 0, 0); ok(Array.from(g.getImageData(x - 2, y - 2, 5, 5).data)); };
+      im.src = 'data:image/png;base64,' + b64;
+    });
   }
 
   // Remember readings and day-ahead forecasts, then score every source against the nearest gauge.
@@ -153,17 +182,18 @@
     const T = now(), P = pastH(), N = nextH(), src = D.sources;
 
     // past
-    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })), first = g.find(x => x.mm !== null);
+    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P);
     const est = src.map(s => s.noPast ? null : C.rainIn(s.rain, T - P * H, T)), ei = est.findIndex(v => v !== null);
-    if (first) {
-      $('pastBig').innerHTML = big(first.mm);
-      $('pastSub').textContent = `Measured at ${first.g.name}, ${dist(first.g.km)} away, in the ${hrs(P)} to ${clock(first.g.lastRain)}.`;
+    if (spot) {
+      $('pastBig').innerHTML = big(spot.mm);
+      const range = spot.hi === 0 ? 'no rain' : `about ${C.mm(spot.lo)} to ${C.mm(spot.hi)} mm`;
+      $('pastSub').textContent = spot.radar ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. Rain radar shows ${range} on the 500 m square you're in.`
+        : g.length > 1 ? `Worked out for your spot from the gauges below, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}` : `From the only gauge nearby, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}`;
     } else {
       $('pastBig').innerHTML = big(ei < 0 ? null : est[ei]);
       $('pastSub').textContent = ei < 0 ? (pending ? 'Loading…' : 'No rain data for this time.') : `Estimated by ${src[ei].name}. ${pending ? 'Checking for rain gauges…' : 'No rain gauge nearby has reported.'}`;
     }
-    const others = g.filter(x => x !== first && x.mm !== null);
-    $('gauges').innerHTML = others.length ? '<div class="small">Other gauges nearby</div>' + others.map(x => `<div class="ln"><span>${esc(x.g.name)}, ${dist(x.g.km)}</span><b>${C.mm(x.mm)} mm</b></div>`).join('') : '';
+    $('gauges').innerHTML = g.length ? '<div class="small">Rain gauges around you</div>' + g.map(x => `<div class="ln"><span>${esc(x.g.name)}, ${dist(x.g.km)}</span><b>${C.mm(x.mm)} mm</b></div>`).join('') : '';
 
     // next
     const fc = src.map(s => C.rainIn(s.rain, T, T + N * H)), fi = fc.findIndex(v => v !== null), have = fc.filter(v => v !== null);
@@ -181,18 +211,18 @@
   }
 
   function heat(T, src) {
-    const g = D.gauges.find(x => x.temps.length), top = src.find(s => s.temps.length), d0 = dayStart(T), d1 = d0 + 24 * H;
+    const near = D.gauges.filter(x => x.temps.length), g = D.temps.length ? { temps: D.temps, feels: near[0] ? near[0].feels : null, near } : null, top = src.find(s => s.temps.length), d0 = dayStart(T), d1 = d0 + 24 * H;
     const last = g ? g.temps[g.temps.length - 1] : null, live = last && T - last[0] < 3 * H;
     const cur = live ? last[1] : top ? C.tempAt(top.temps, T, H) : null;
     $('tNow').textContent = cur === null ? '–' : (Math.round(cur * 10) / 10) + '°C';
-    $('tSub').textContent = live ? `Measured at ${g.name} at ${clock(last[0])}.` + (g.feels !== null ? ` Feels like ${deg(g.feels)}.` : '') : top ? `Estimated by ${top.name}.` : '';
+    $('tSub').textContent = live ? `${near.length > 1 ? `Worked out for your spot from ${near.length} weather stations around you` : `Measured at ${near[0].name}, ${dist(near[0].km)} away`}, at ${clock(last[0])}.` + (g.feels !== null ? ` Feels like ${deg(g.feels)} at ${near[0].name}.` : '') : top ? `Estimated by ${top.name}.` : '';
     const past = (g ? g.temps : top ? top.temps : []).filter(x => x[0] >= d0 && x[0] <= T);
     const rest = top ? top.temps.filter(x => x[0] > T && x[0] <= d1) : [];
     const ext = (a, f) => a.length ? a.reduce((m, x) => f(x[1], m[1]) ? x : m) : null;
     const lo = ext(past, (a, b) => a < b), hi = ext(past, (a, b) => a > b), pk = ext(rest, (a, b) => a > b);
     const cellOf = (n, x) => `<div><span class="small">${n}</span><b>${x ? deg(x[1]) : '–'}</b><span class="small">${x ? clock(x[0]) : ''}</span></div>`;
     $('temps').innerHTML = cellOf('Low so far today', lo) + cellOf('High so far today', hi) + cellOf('Peak to come', pk);
-    charts(T, g, top);
+    charts(T, g && { temps: g.temps, rainAt: (a, b) => C.blend(D.gauges.map(x => ({ km: x.km, v: C.rainIn(x.rain, a, b) }))) }, top);
   }
 
   // Two charts on one time axis: 24 hours back, 24 hours ahead. Touch either to read an hour.
@@ -200,7 +230,7 @@
     const h0 = Math.floor(T / H) * H, a = h0 - 23 * H, rows = [];
     for (let t = a; t <= h0 + 24 * H; t += H) {
       const past = t <= T, use = past ? (g || top) : top;
-      let r = use ? C.rainIn(use.rain, t - H, t) : null, c = use ? C.tempAt(use.temps, t) : null;
+      let r = use ? (use.rainAt ? use.rainAt(t - H, t) : C.rainIn(use.rain, t - H, t)) : null, c = use ? C.tempAt(use.temps, t) : null;
       if (past && g && top && c === null) c = C.tempAt(top.temps, t);
       rows.push({ t, r, c, past });
     }
@@ -222,7 +252,7 @@
     const svg = (id, label, body) => `<svg id="${id}" viewBox="0 0 ${W} 120" role="img" aria-label="${label}">${body}<line class="cur" y1="6" y2="100" stroke="var(--ink)" visibility="hidden"/></svg>`;
     $('charts').innerHTML = `<div class="chartTitle">Rain each hour, mm <span class="small">24 hours either side of now</span></div>` +
       svg('cRain', 'Rain each hour', grid(0, 100) + grid(max / 2, yr(max / 2)) + grid(max, yr(max)) + bars + nowL + ticks) +
-      `<div class="key small"><span><i style="background:var(--rain)"></i>${g ? 'Measured' : 'Estimated'}</span><span><i style="background:var(--rain2)"></i>Forecast</span></div>` +
+      `<div class="key small"><span><i style="background:var(--rain)"></i>${g ? 'From gauges around you' : 'Estimated'}</span><span><i style="background:var(--rain2)"></i>Forecast</span></div>` +
       (cs.length ? `<div class="chartTitle">Temperature, °C <span class="small">dashed is forecast</span></div>` +
         svg('cTemp', 'Temperature each hour', grid(lo, 100) + grid(hi, 16) + grid((lo + hi) / 2, 58) +
           `<path d="${path((r, i) => i < ni)}" fill="none" stroke="var(--heat)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="${path((r, i) => i >= ni - 1)}" fill="none" stroke="var(--heat)" stroke-width="2" stroke-dasharray="4 4"/>` + nowL + ticks) : '') +
@@ -313,7 +343,7 @@
   $('updGo').onclick = () => upd && window.Native.installUpdate(upd.file);
 
   // ---- start, and refresh when reopened after 10 minutes ----
-  const last = get('last', null); if (last && S.place && same(last.place, S.place)) D = last;
+  const last = get('last', null); if (last && S.place && same(last.place, S.place)) D = Object.assign(empty(last.place), last);
   let started = 0;
   function start() {
     started = now();

@@ -5,11 +5,14 @@ A small, ad-free Android weather app: how much it rained, how much it will rain,
 **Download:** [RainCheck.apk](https://github.com/JaferSmash/next-train/raw/main/rain-check/RainCheck.apk). Open the link on an Android phone and allow the install. After that, the app offers updates itself.
 
 ## What it does
-- Rain in the last 1 hour, 24 hours or any time up to 72 hours, measured by the nearest Bureau of Meteorology gauges.
+- Rain in the last 1 hour, 24 hours or any time up to 72 hours at your exact spot, from Bureau of Meteorology rain radar (squares of about 500 m) and the gauges around you.
 - Rain expected in the next 1 hour, 8 hours or any time up to 7 days.
 - Temperature now, today's low and high so far, and what's still to come.
 - Compares up to 11 sources and lists the most accurate first.
 - Location from GPS, a place search or coordinates. Settings are saved. A favourite saves a location with its rain times.
+
+## How rain at your spot is worked out
+The Bureau's rainfall radar pictures give a range, such as 1 to 5 mm, for the square you're in. The app blends the gauges around you, closer ones counting for more, to pick a value inside that range, and uses their timing when the window covers part of a day. The legend labels only some of the range steps; the ones between are estimates checked against gauge totals. Outside radar cover (about 120 km from 31 radars) it uses the blended gauges alone. Temperature blends the stations around you, adjusted for the difference a weather model gives between each station and your spot.
 
 ## How sources are ranked
 Each source's forecast from a day earlier is compared with what the nearest gauge then measured. Rain, judged in 3-hour blocks, counts for 70 points and temperature for 30. Readings are kept on the phone for 30 days, so the ranking gets steadier with use. Sources with no public archive are scored from forecasts the app saves when it's opened. If no gauge answers, sources are compared with the middle of all the estimates instead, and the app says so.
