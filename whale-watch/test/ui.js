@@ -22,7 +22,7 @@ const answer = u => {
     await p.goto('file://' + path.resolve(__dirname, '../app/assets/index.html')); await shot('where'); await p.click('#useGps'); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent) && document.querySelector('#sights .row'));
     await p.waitForFunction(() => /only need to do this once/.test(document.getElementById('updTxt').textContent)); await p.click('#updGo'); await p.waitForFunction(() => window.prepared); assert.deepEqual(await p.evaluate(() => prepared), ['x.apk', 9]); await p.evaluate(() => { document.getElementById('upd').hidden = true; });
     if (name === 'summer') {
-      assert.match(await T('#hero'), /Not yet[\s\S]*mid-May, 19 weeks/); assert(!await p.isVisible('#days')); await shot('main', 1);
+      assert.match(await T('#hero'), /Not yet[\s\S]*late May, 21 weeks/); assert(!await p.isVisible('#days')); await shot('main', 1);
       await p.click('[data-go=preview]'); assert(await p.isVisible('#prev')); assert.match(await T('#hero .big'), /Great|Good/); await p.click('#prevOff'); assert.match(await T('#hero'), /Not yet/);
     } else {
       assert.match(await T('#hero .big'), /Great|Good/); assert.equal(await p.locator('#days button').count(), 8); await shot('main', 1);

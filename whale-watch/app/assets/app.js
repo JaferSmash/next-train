@@ -74,19 +74,20 @@
     $('hero').innerHTML = h;
   }
   function week() {
-    const season = inSeason(), l = near(), t = today(); if (pick == null || pick < t || pick > t + 7) pick = t;
+    const season = inSeason(), l = near(), t = today(); if (pick != null && (pick < t || pick > t + 7)) pick = null;
+    const open = [0, 1, 2, 3, 4, 5, 6, 7].find(i => bestOn(l, i).length), show = pick != null ? pick : t + (open || 0); // after dark, start on tomorrow
     $('week').querySelector('h2').textContent = season ? 'Next 8 days' : 'Lookouts near you';
     $('reach').hidden = !S.place; $('reach').innerHTML = [[50, '50 km'], [100, '100 km'], [200, '200 km'], [0, 'All']].map(r => `<button data-reach="${r[0]}" class="${S.reach === r[0] ? 'on' : ''}" aria-pressed="${S.reach === r[0]}">${r[1]}</button>`).join('');
     $('days').hidden = !season || !W;
-    $('days').innerHTML = season && W ? Array.from({ length: 8 }, (_, i) => { const b = bestOn(l, i)[0], d = t + i, r = b ? b.rating : 0; return `<button data-day="${d}" class="r${r} ${d === pick ? 'on' : ''}" aria-pressed="${d === pick}" aria-label="${dayName(d, 1)}: ${b ? C.WORDS[r] : 'no rating'}">${i ? DAYS[wd(d)].slice(0, 3) : 'Today'}<b>${b ? (r ? C.WORDS[r] : 'None') : '–'}</b></button>`; }).join('') : '';
-    const i = pick - t, rows = season && W ? l.map(s => ({ s, r: table[s.id][i] })).sort((a, b) => (b.r ? b.r.rating : -1) - (a.r ? a.r.rating : -1) || (a.r && b.r ? a.s.ferry - b.s.ferry || b.r.score - a.r.score : 0)) : l.map(s => ({ s }));
+    $('days').innerHTML = season && W ? Array.from({ length: 8 }, (_, i) => { const b = bestOn(l, i)[0], d = t + i, r = b ? b.rating : 0; return `<button data-day="${d}" class="r${r} ${d === show ? 'on' : ''}" aria-pressed="${d === show}" aria-label="${dayName(d, 1)}: ${b ? C.WORDS[r] : 'no rating'}">${i ? DAYS[wd(d)].slice(0, 3) : 'Today'}<b>${b ? (r ? C.WORDS[r] : 'None') : '–'}</b></button>`; }).join('') : '';
+    const i = show - t, rows = season && W ? l.map(s => ({ s, r: table[s.id][i] })).sort((a, b) => (b.r ? b.r.rating : -1) - (a.r ? a.r.rating : -1) || (a.r && b.r ? a.s.ferry - b.s.ferry || b.r.score - a.r.score : 0)) : l.map(s => ({ s }));
     $('list').innerHTML = (l.length ? '' : `<p>No lookouts within ${S.reach} km. Choose a longer distance.</p>`) + rows.map(({ s, r }) => `<button class="row" data-site="${s.id}"><span><b>${s.name}</b><span class="small">${[s.area, away(s)].filter(Boolean).join(', ')}</span>${r ? `<br>${hours(r, s)}. ${why(r)}` : season && W ? '<br><span class="small">No 3 hours of daylight left</span>' : ''}</span>${r ? pill(r.rating) : ''}</button>`).join('');
   }
 
   // ---- the season chart ----
   function best() {
     const lat = near()[0] ? near()[0].lat : -27.43, q = C.season(today(), lat), a = q.first - 7, n = Math.ceil((q.last + 7 - a) / 7), wks = Array.from({ length: n }, (_, i) => { const d = a + i * 7; let N = 0, Z = 0; for (let k = 0; k < 7; k++) { const x = C.traffic(d + k, lat); N += x.n / 7; Z += x.s / 7; } return { d, n: N, s: Z }; });
-    $('best').innerHTML = `<div class="row" style="border:0;padding-top:0"><span><b>${dm(q.north - 11)} to ${dm(q.north + 11)}</b>Most whales, heading north</span></div><div class="row"><span><b>${dm(q.south - 12)} to ${dm(q.south + 18)}</b>Heading south, mothers and calves often closer to shore</span></div><p class="small">You have a fair chance on a calm day from ${about(q.start)} to ${about(q.end)}. The peak can move by up to two weeks from year to year.</p>`;
+    $('best').innerHTML = `<div class="row" style="border:0;padding-top:0"><span><b>${dm(q.north - 11)} to ${dm(q.north + 11)}</b>Most whales, heading north</span></div><div class="row"><span><b>${dm(q.south - 15)} to ${dm(q.south + 15)}</b>Heading south, mothers and calves often closer to shore</span></div><p class="small">You have a fair chance on a calm day from ${about(q.start)} to ${about(q.end)}. The peak can move by up to two weeks from year to year.</p>`;
     const w = 360, h = 150, b = 126, step = w / n, y = v => v * 112, t = today(), parts = [];
     wks.forEach((x, i) => {
       const X = i * step + 1, bw = step - 2, hn = y(x.n), hs = y(x.s), gap = hn > 2 && hs > 2 ? 2 : 0;
@@ -154,8 +155,8 @@
   };
 
   $('about').innerHTML = `<p>Each lookout's day is rated on two things: how many whales are passing, and how easy they are to spot. The rating is for the best 3 daylight hours. It's an estimate, not a promise.</p>
-    <h3>How many whales</h3><p>There's no live count of whales along this coast, so this comes from the usual season. Northbound numbers peak around the start of July at Point Lookout. Southbound numbers at Peregian Beach have moved about three weeks earlier since 2003, to mid-September. The dates come from published surveys; the shape of the curve between them is an estimate.</p>
-    <h3>How easy to spot</h3><p>Wind matters most, because whitecaps hide the blow. Up to about 15 km/h is ideal and over 40 km/h is poor. Waves, rain and low morning sun over the water also count against a time. Headlands that stick out get a small boost. The cut-offs are judgement, guided by the conditions whale surveys stop counting in.</p>
+    <h3>How many whales</h3><p>There's no live count of whales along this coast, so this comes from the usual season. Northbound numbers peak in late June to early July at Point Lookout. Southbound numbers at Peregian Beach have moved about three weeks earlier since 2003, to mid-September. The dates come from published surveys; the start and end of the season were set to match about 1,050 humpbacks people have logged here on iNaturalist.</p>
+    <h3>How easy to spot</h3><p>Wind matters most, because whitecaps hide the blow. Up to about 15 km/h is ideal and over 35 km/h is hard going. Waves, rain and low morning sun over the water also count against a time. Headlands that stick out get a small boost. The cut-offs are judgement, guided by the conditions whale surveys stop counting in.</p>
     <h3>Weather</h3><p>The Bureau of Meteorology's coastal waters forecast comes first, for about the next 4 days. Hour-by-hour detail and later days come from Open-Meteo, or MET Norway if that doesn't answer.</p>
     <h3>Sightings</h3><p>Facebook and Instagram don't let apps read posts, so those are links. The list in the app is from iNaturalist, where people log wildlife.</p>
     <p class="small">Sources: University of Queensland surveys (Scientific Reports, 2025), Point Lookout and Cape Byron surveys (Journal of Cetacean Research and Management), Bureau of Meteorology, <span>Open-Meteo (CC BY 4.0)</span>, MET Norway, iNaturalist. Not affiliated with any of them. Stay well back from cliff edges and don't use this for boating.</p>`;

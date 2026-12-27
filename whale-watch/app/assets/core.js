@@ -10,8 +10,9 @@
   C.dayStart = (d, nsw) => { const t = d * D - 10 * H; return d * D - C.offset(t - H, nsw); };
 
   // ---- how many whales are passing: 0 to 1, where 1 is the busiest week ----
-  // Two bumps. North: peak about 1 July. South: peak about 18 September, with a longer tail of mothers and calves.
-  C.NORTH = { m: 6, d: 1, before: 20, after: 20, top: 1 }; C.SOUTH = { m: 8, d: 18, before: 20, after: 24, top: .95 };
+  // Two bumps. North: peak about 4 July. South: peak about 18 September. Peaks are from published surveys; widths were set by eye
+  // so the start and end match 1,050 humpbacks logged on iNaturalist between Noosa and Yamba up to 2026.
+  C.NORTH = { m: 6, d: 4, before: 17, after: 21, top: 1 }; C.SOUTH = { m: 8, d: 18, before: 26, after: 19, top: .95 };
   const bump = (b, day) => { const y = new Date(day * D).getUTCFullYear(), x = day - Date.UTC(y, b.m, b.d) / D; return b.top * Math.exp(-.5 * (x / (x < 0 ? b.before : b.after)) ** 2); };
   // Days for whales to swim between Point Lookout and here, at about 135 km a day going north and 100 km going south
   C.traffic = (day, lat) => { const km = (-27.43 - lat) * 111, n = bump(C.NORTH, day + km / 135), s = bump(C.SOUTH, day - km / 100); return { n, s, all: Math.min(1, n + s) }; };
@@ -124,7 +125,7 @@
 
   // ---- sightings people log on iNaturalist ----
   C.BOX = { s: -29.75, n: -26.2, w: 152.9, e: 154.6 };
-  C.sightUrl = n => `https://api.inaturalist.org/v1/observations?taxon_id=41663&swlat=${C.BOX.s}&swlng=${C.BOX.w}&nelat=${C.BOX.n}&nelng=${C.BOX.e}&order_by=observed_on&order=desc&per_page=${n}`;
+  C.sightUrl = n => `https://api.inaturalist.org/v1/observations?taxon_id=41566&swlat=${C.BOX.s}&swlng=${C.BOX.w}&nelat=${C.BOX.n}&nelng=${C.BOX.e}&order_by=observed_on&order=desc&per_page=${n}`;
   C.parseSights = j => j.results.filter(r => r.location && r.observed_on).map(r => { const [lat, lon] = r.location.split(',').map(Number), m = r.time_observed_at ? Date.parse(r.time_observed_at) : null; return { id: r.id, lat, lon, day: Date.parse(r.observed_on + 'T00:00:00Z') / D, t: m || null, place: r.place_guess || '', vague: !!r.obscured || r.public_positional_accuracy > 20000, url: 'https://www.inaturalist.org/observations/' + r.id }; });
 
   Object.assign(G, C);

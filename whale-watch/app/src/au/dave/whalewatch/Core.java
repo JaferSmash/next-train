@@ -46,7 +46,7 @@ class Core {
     }
     static double traffic(long day, double lat) {
         double km = (-27.43 - lat) * 111;
-        return Math.min(1, bump(day + km / 135, 6, 1, 20, 20, 1) + bump(day - km / 100, 8, 18, 20, 24, .95));
+        return Math.min(1, bump(day + km / 135, 6, 4, 17, 21, 1) + bump(day - km / 100, 8, 18, 26, 19, .95));
     }
 
     // ---- how well you can spot them ----
