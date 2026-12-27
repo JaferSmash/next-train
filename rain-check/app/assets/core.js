@@ -414,6 +414,96 @@
     const v = src.chance.filter(c => c[0] > from && c[0] - H < to).map(c => c[1]);
     return v.length ? Math.max(...v) : null;
   }
+  // ---- rain on its way, from the radar loop ----
+  const CELLS = 128; // the map is 128 x 128 squares of 2 km with the place in the middle
+  // rgba is a 256 x 256 cut of a rain rate picture (1 km a pixel) centred on the place. Each square keeps its heaviest colour, 0 to 15.
+  const rateKeys = new Map(RATE_COLOURS.map((c, i) => [c[0] << 16 | c[1] << 8 | c[2], i + 1]));
+  function rainMap(rgba) {
+    const out = new Uint8Array(CELLS * CELLS);
+    for (let i = 0, n = 4 * CELLS * CELLS; i < n; i++) {
+      if (rgba[i * 4 + 3] < 9) continue;
+      const v = rateKeys.get(rgba[i * 4] << 16 | rgba[i * 4 + 1] << 8 | rgba[i * 4 + 2]) || 0, k = (i / (4 * CELLS) | 0) * CELLS + ((i % (2 * CELLS)) >> 1);
+      if (v > out[k]) out[k] = v;
+    }
+    return out;
+  }
+  // How the rain moved between two maps: the shift that lines them up best, in squares, and how well it does (0 to 1)
+  function motion(a, b, most) {
+    const wet = []; let aa = 0, bb = 0;
+    for (let i = 0; i < a.length; i++) { if (a[i] > 1) { wet.push(i); aa += a[i] * a[i]; } if (b[i] > 1) bb += b[i] * b[i]; }
+    if (wet.length < 12 || !bb) return null;
+    let best = null;
+    for (let dy = -most; dy <= most; dy++) for (let dx = -most; dx <= most; dx++) {
+      if (dx * dx + dy * dy > most * most) continue;
+      let sum = 0;
+      for (const i of wet) { const x = i % CELLS + dx, y = (i / CELLS | 0) + dy; if (x >= 0 && y >= 0 && x < CELLS && y < CELLS) { const v = b[y * CELLS + x]; if (v > 1) sum += a[i] * v; } }
+      const fit = sum / Math.sqrt(aa * bb) - 0.001 * Math.hypot(dx, dy); if (!best || fit > best.fit) best = { dx, dy, fit };
+    }
+    return best;
+  }
+  // frames = [{t, map}], oldest first. Carries the latest rain along its recent path and says when it reaches the place.
+  // Returns null if the path can't be read, otherwise {t, at, heavy, speed}; at is null if nothing arrives within the hour.
+  function arrival(frames, ahead = 60) {
+    const z = frames[frames.length - 1], a = frames[0]; if (!z || z.t - a.t < 14 * 60e3) return null;
+    const mins = (z.t - a.t) / 60e3, m = motion(a.map, z.map, Math.min(40, Math.ceil(mins * 0.9))), any = z.map.some(v => v > 1);
+    if (!any) return { t: z.t, at: null, heavy: false, speed: 0, dry: true };
+    if (!m || m.fit < 0.35) return null;
+    const mid = CELLS / 2, speed = Math.hypot(m.dx, m.dy) * 2 / mins * 60; let at = null, heavy = false;
+    for (let k = 0; k <= ahead; k += 5) {
+      const cx = mid - m.dx * k / mins, cy = mid - m.dy * k / mins, r = 1 + 0.08 * Math.hypot(cx - mid, cy - mid); let n = 0, wet = 0, top = 0;
+      for (let y = Math.ceil(cy - r); y <= cy + r; y++) for (let x = Math.ceil(cx - r); x <= cx + r; x++) {
+        if (x < 0 || y < 0 || x >= CELLS || y >= CELLS || (x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
+        const v = z.map[y * CELLS + x]; n++; if (v > 1) wet++; if (v > top) top = v;
+      }
+      if (n && wet / n >= 0.4) { if (at === null) at = z.t + k * 60e3; if (z.t + k * 60e3 - at <= 20 * 60e3 && top >= 9) heavy = true; }
+    }
+    return { t: z.t, at, heavy, speed, dry: false };
+  }
+
+  // ---- storms and bad weather in the forecasts ----
+  // Each source becomes {name, hours: [{a, b, mm, storm, gust}]}, gust in km/h or null. A model counts as stormy where it gives
+  // a thunderstorm code, or real rain (1.5 mm an hour) falling through air primed for storms (CAPE of 800 or more).
+  function parseStorms(json, ids) {
+    const h = json.hourly || {}, T = h.time || [];
+    return ids.map(id => {
+      const single = ids.length === 1, at = (k, i) => num((col(h, k, id, single) || [])[i]);
+      return { name: (MODELS.find(m => m[0] === id) || [])[1] || id, hours: T.map((t, i) => {
+        const mm = at('precipitation', i), code = at('weather_code', i), cape = at('cape', i); // rain is for the hour before the stamp
+        return mm === null && code === null ? null : { a: t * 1000 - H, b: t * 1000, mm: mm || 0, storm: code >= 95 || cape >= 800 && mm >= 1.5, gust: at('wind_gusts_10m', i) };
+      }).filter(Boolean) };
+    }).filter(s => s.hours.length);
+  }
+  function metStorms(json) {
+    let end = 0; const hours = [];
+    for (const x of ((json.properties || {}).timeseries) || []) {
+      const a = Date.parse(x.time), d = x.data || {}, n = d.next_1_hours ? 1 : 6, q = d['next_' + n + '_hours']; if (!q || a < end) continue;
+      end = a + n * H; hours.push({ a, b: end, mm: (num((q.details || {}).precipitation_amount) || 0) / n, storm: /thunder/.test((q.summary || {}).symbol_code || ''), gust: null });
+    }
+    return { name: 'MET Norway (Yr)', hours };
+  }
+  const BAD_RAIN = 4, BAD_GUST = 60; // mm in an hour, km/h
+  // First hour where at least a quarter of the sources agree. sure means at least half do, and more than one.
+  function firstHour(storms, from, until, test) {
+    for (let t = from; t < until; t = (Math.floor(t / H) + 1) * H) {
+      const here = storms.map(s => s.hours.find(h => h.a <= t && h.b > t)).filter(Boolean), hit = here.filter(test);
+      if (here.length && hit.length / here.length >= 0.25) return { t, sure: hit.length > 1 && hit.length / here.length >= 0.5, hit, of: here.length };
+    }
+    return null;
+  }
+  // The storm clock: first rain, first storm and first bad weather. path is what arrival() made of the radar loop, if anything.
+  function stormClock(sources, storms, path, from, until) {
+    const seen = path && from - path.t < 25 * 60e3 ? path : null, clear = seen && seen.at === null ? Math.max(from, seen.t + 30 * 60e3) : from; // the radar has the say on the next half hour
+    const r = rainRisk(sources, clear, until), days = sources.filter(s => s.days).flatMap(s => s.days);
+    let rain = r && r.could !== null ? { t: r.could, sure: r.likely === r.could, radar: false } : null;
+    if (seen && seen.at !== null) rain = { t: Math.max(from, seen.at), now: seen.at <= seen.t, sure: true, radar: true };
+    const storm = firstHour(storms, clear, until, h => h.storm);
+    let bad = firstHour(storms, clear, until, h => h.storm || h.mm >= BAD_RAIN || h.gust >= BAD_GUST);
+    if (bad) { const n = f => bad.hit.filter(f).length, k = [['a storm', n(h => h.storm)], ['heavy rain', n(h => h.mm >= BAD_RAIN)], ['strong wind', n(h => h.gust >= BAD_GUST)]].sort((x, y) => y[1] - x[1]); bad.why = k[0][0]; }
+    if (seen && seen.at !== null && seen.heavy) bad = { t: Math.max(from, seen.at), sure: true, why: 'heavy rain', radar: true };
+    const said = days.find(d => d.b > from && d.a < until && /storm|thunder/i.test(d.words)) || null; // the Bureau names a day, not an hour
+    return { known: !!r, rain, storm, bad, said, models: storms.length, seen };
+  }
+
   // ---- will the washing dry ----
   // Hours of air: [time, °C, humidity %, wind m/s at 10 m, sun W/m²]
   function parseAir(json) {
@@ -469,9 +559,10 @@
     }
     return any ? { could, likely, days } : null;
   }
-  // wet says it rained in the last hour
-  function washing(sources, air, from, seen, wet) {
+  // wet says it rained in the last hour. radarRain is when the radar has rain arriving, if it does.
+  function washing(sources, air, from, seen, wet, radarRain) {
     const until = from + 48 * H, r = rainRisk(sources, from, until); if (!r || !air || !airAt(air, from + H / 12, seen)) return null;
+    if (radarRain) { r.could = Math.max(from, radarRain); r.likely = r.could; }
     const dry = dryAt(air, from, CLOTHES, seen, until), heavy = dryAt(air, from, HEAVY, seen, until), before = t => dry !== null && (t === null || dry <= t);
     let state = before(r.could) ? 'yes' : before(r.likely) ? 'maybe' : 'no', chance = null;
     if (state === 'yes') { // the hourly sources see no rain in time, but the Bureau or the sky may disagree
@@ -483,6 +574,6 @@
   const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
 
   g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, radarsFar, pixel, readBin, readRate, meanRate, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
-    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, parseAir, parseMetAir, sunHeight, drying, dryAt, rainRisk, washing, mm };
+    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, rainMap, motion, arrival, parseStorms, metStorms, stormClock, parseAir, parseMetAir, sunHeight, drying, dryAt, rainRisk, washing, mm };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);

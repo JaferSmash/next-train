@@ -29,6 +29,9 @@ h2{font-size:18px;margin:0 0 8px}
 .big i{font-style:normal;font-size:24px;letter-spacing:0;font-weight:700;margin-left:5px}
 .num{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;margin-top:6px;padding:0;border:0;background:none;text-align:left}
 .num .more{font-size:14px;font-weight:400;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+.clock{display:block;width:100%;padding:0;border:0;background:none;text-align:left;font-weight:400}
+.clock div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-top:1px solid var(--line)}.clock div:first-child{border-top:0}
+.clock b{display:block;font-size:24px;font-weight:800;text-align:right;line-height:1.2}.clock span span{display:block;font-size:14px;color:var(--mute)}.clock div>span:last-child{flex:none;max-width:60%}
 .gap{margin-top:18px!important}section .wide{width:100%}
 .seg{display:flex;gap:8px}
 .seg button{flex:1;padding:0 6px}
@@ -102,6 +105,10 @@ h3{font-size:16px;margin:24px 0 6px}
   <div id="nextMsg" class="small"></div>
 </section>
 <section>
+  <h2>Storm clock</h2>
+  <button class="clock" data-open="stormPage" id="clock"></button>
+</section>
+<section>
   <h2>Rain between two days</h2>
   <button id="dayPick" class="wide"></button>
   <div id="daysMore" hidden><button class="num" data-open="daysPage"><span class="big" id="daysBig"></span><span class="more" aria-hidden="true">Details</span></button><div id="daysMsg" class="small"></div></div>
@@ -152,6 +159,10 @@ h3{font-size:16px;margin:24px 0 6px}
   <div id="tSub"></div>
   <div id="tTimes" class="small"></div>
   <div id="tempList"></div>
+</div></div>
+<div id="stormPage" class="page info"><div class="in">
+  <div class="top"><h2>Storm clock</h2><button data-close>Back</button></div>
+  <div id="stormSub"></div>
 </div></div>
 <div id="washPage" class="page info"><div class="in">
   <div class="top"><h2>Will my washing dry?</h2><button data-close>Back</button></div>
