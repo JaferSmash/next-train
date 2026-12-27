@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mozzie Meter</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#191919;--mute:#626262;--line:#e7e7e7;--card:#f3f5f4;--btn:#1f6f4a;--no:#1f6f4a;--maybe:#f5b62e;--yes:#b3261e;--maybeInk:#241a00}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--ink:#efefef;--mute:#a6a6a6;--line:#303030;--card:#1d201f;--btn:#2a7d56;--no:#2a7d56;--yes:#cf3f35}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0 auto;max-width:640px;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Roboto",sans-serif;padding-bottom:32px}
+button,input{font:inherit;color:inherit}
+button{font-size:15px;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--card);min-height:44px;padding:0 14px}
+button.primary{background:var(--btn);border-color:var(--btn);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--btn);outline-offset:2px}
+.small{font-size:14px;color:var(--mute)}
+header{display:flex;align-items:center;gap:8px;padding:12px 16px}
+#place{flex:1;text-align:left;background:none;border:0;padding:4px 0;font-weight:400;line-height:1.25}
+#place b{display:block;font-size:22px;overflow-wrap:anywhere}
+#msg,#upd{margin:0 16px 12px;padding:10px 14px;border-radius:10px;background:var(--card)}
+#upd{display:flex;align-items:center;gap:10px}#upd span{flex:1}
+#hero{margin:0 16px;padding:20px;border-radius:20px;color:#fff;background:#4a4f55}
+#hero h1{font-size:18px;font-weight:600;margin:0}
+#hero .ans{font-size:min(84px,22vw);line-height:1;font-weight:800;letter-spacing:-2px;margin:10px 0 12px}
+#hero p{margin:0;font-size:18px;line-height:1.35}
+#hero.l0{background:var(--no)}#hero.l1{background:var(--maybe);color:var(--maybeInk)}#hero.l2{background:var(--yes)}
+#rows{padding:8px 16px 0}
+.row{display:flex;align-items:flex-start;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.row>div{flex:1}.row b{display:block}
+.tag{flex:none;width:72px;text-align:center;border-radius:8px;padding:5px 0;font-weight:700;font-size:15px;color:#fff;background:#4a4f55}
+.tag.l0{background:var(--no)}.tag.l1{background:var(--maybe);color:var(--maybeInk)}.tag.l2{background:var(--yes)}
+#ahead{margin:16px 16px 0;padding:12px 14px;border-radius:10px;background:var(--card)}
+section{padding:22px 16px 0}
+h2{font-size:18px;margin:0 0 6px}
+.key{display:flex;gap:16px;margin-bottom:8px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.bars{display:flex;align-items:flex-end;gap:2px;height:96px;border-bottom:1px solid var(--mute)}
+.bars i{flex:1;border-radius:3px 3px 0 0;min-height:3px}
+.b0{background:var(--no)}.b1{background:var(--maybe)}.b2{background:var(--yes)}.b-1{background:var(--line)}
+.ticks{display:flex;font-size:13px;color:var(--mute);margin-top:4px}.ticks span{flex:1;white-space:nowrap}
+.nights{display:flex;gap:4px}
+.nights div{flex:1;text-align:center;border-radius:10px;padding:8px 0 0;background:var(--card);font-size:12px;overflow:hidden}
+.nights b{display:block;margin-top:6px;padding:5px 0;font-size:12px;letter-spacing:-.2px;color:#fff}.nights b.b1{color:var(--maybeInk)}
+.wide{width:100%}
+.page{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5}
+.page.open{display:flex}
+.page .in{width:100%;max-width:640px;margin:0 auto;padding:14px 16px;overflow:auto;flex:1}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.top h2{margin:0;font-size:22px}
+.page input{width:100%;min-height:48px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+.page .wide{margin:0 0 12px}
+.hit{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0;font-weight:400}
+.hit b{display:block}
+h3{font-size:16px;margin:20px 0 4px}.page p{margin:0 0 10px}
+footer{padding:24px 16px 0}
+</style>
+</head>
+<body>
+<header>
+  <button id="place" aria-label="Change location"><b id="pName"></b><span class="small" id="pSub"></span></button>
+  <button id="refresh">Refresh</button>
+</header>
+<div id="upd" hidden><span id="updTxt"></span><button class="primary" id="updGo">Update</button></div>
+<div id="msg" role="status" hidden></div>
+<main id="main" hidden>
+  <div id="hero"><h1>Do I need repellent <span id="when"></span>?</h1><div class="ans" id="ans"></div><p id="advice"></p></div>
+  <div id="rows"></div>
+  <div id="ahead"></div>
+  <section><h2>Next 24 hours</h2>
+    <div class="key small"><span><i class="b0"></i>No</span><span><i class="b1"></i>Maybe</span><span><i class="b2"></i>Yes</span></div>
+    <div class="bars" id="bars" role="img"></div><div class="ticks" id="ticks"></div></section>
+  <section><h2>Evenings ahead</h2><div class="nights" id="nights"></div></section>
+  <section><h2 id="whyHead"></h2><div id="why"></div></section>
+  <section><button class="wide" id="pin" hidden>Put the answer on my home screen</button></section>
+  <section style="padding-top:10px"><button class="wide" data-open="usePage">Using repellent on kids and adults</button></section>
+  <section style="padding-top:10px"><button class="wide" data-open="howPage">How this is worked out</button></section>
+</main>
+<footer class="small" id="ver"></footer>
+<div id="locPage" class="page"><div class="in">
+  <div class="top"><h2>Location</h2><button data-close>Done</button></div>
+  <button class="primary wide" id="useGps">Use where I am now</button>
+  <input type="text" id="q" placeholder="Search for a suburb or town" autocomplete="off" aria-label="Search for a suburb or town">
+  <div id="hits"></div>
+</div></div>
+<div id="usePage" class="page"><div class="in">
+  <div class="top"><h2>Using repellent</h2><button data-close>Back</button></div>
+  <h3>Babies under 3 months</h3>
+  <p>Queensland Health doesn't recommend repellent. Use light clothing that covers arms, legs and feet, and a net over the pram or cot.</p>
+  <h3>Older babies and children</h3>
+  <p>Check the label for the age it suits. Put it on your own hands first, then spread it evenly on their bare skin. Children under 5 shouldn't put it on themselves.</p>
+  <h3>What works</h3>
+  <p>Look for DEET, picaridin or oil of lemon eucalyptus (PMD). Under 10% DEET lasts about 2 hours, and 20% to 40% lasts about 4 to 6 hours. Wristbands and patches don't protect well.</p>
+  <h3>Putting it on</h3>
+  <p>Cover all bare skin with one even coat, because they'll find the gaps. A thicker coat doesn't last longer. Don't put it under clothes. Follow the label for when to put on more.</p>
+  <p class="small">From Queensland Health's advice, read in December 2026.</p>
+</div></div>
+<div id="howPage" class="page"><div class="in">
+  <div class="top"><h2>How this is worked out</h2><button data-close>Back</button></div>
+  <p>The answer is an estimate of how many mozzies there are and how keen they'll be to bite. It hasn't been checked against real mozzie counts. If you can see mozzies, use repellent whatever it says.</p>
+  <h3>How many there are</h3>
+  <p>Eggs need water, then about a week or two of warmth to become biting adults, which live another week or two. So the app adds up rain from that long ago at your spot. Near the coast from the Gold Coast to Noosa it also counts tides over 2.4 m, which flood the saltmarsh and hatch mozzies that fly 10 km or more.</p>
+  <h3>How keen they are</h3>
+  <p>They bite most from sunset for a few hours and again around dawn. Wind keeps them away, even a light breeze. They slow down sharply below about 17.5°.</p>
+  <h3>What it can't see</h3>
+  <p>Water lying around your yard, shade, council spraying, and biting midges (sandflies).</p>
+  <p class="small" id="data"></p>
+  <p class="small">Rainfall map and station readings: Bureau of Meteorology. Forecast: Open-Meteo.com (CC BY 4.0) or MET Norway. Tides: Maritime Safety Queensland, Brisbane Bar, to December 2027. Hatching rules: Brisbane City Council. This app isn't affiliated with any of them.</p>
+</div></div>
+<script src="app.js"></script>
+</body>
+</html>
