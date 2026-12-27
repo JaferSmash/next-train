@@ -220,5 +220,5 @@
   let started = 0;
   const start = () => { started = now(); if (S.place) { if (S.place.gps) load(); refresh(); } };
   window.onShow = () => { updates(); if (NV && now() - checked > 10 * 60e3) { checked = now(); NV.checkUpdate(); } if (now() - started > 10 * 60e3) start(); else draw(); };
-  updates(); draw(); if (S.place) start(); else { started = now(); gps(); }
+  updates(); if (S.place) start(); else { started = now(); draw(); gps(); }
 })();
