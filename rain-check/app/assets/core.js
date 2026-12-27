@@ -120,6 +120,28 @@
     }
     return { id: 'bom', name: 'Bureau of Meteorology', note: 'Official Australian forecast', rain, temps, chance };
   }
+  // The Bureau's daily town forecast. It gives a range for each day, such as 0 to 4 mm; this takes the middle and spreads it
+  // over the day. A day with no range has at most a 20% chance of rain, so it counts as dry. The rest of today never has a range.
+  const BOM_FILES = { Q: 'IDQ11295', N: 'IDN11060', V: 'IDV10753', S: 'IDS10044', W: 'IDW14199', T: 'IDT16710', D: 'IDD10207' };
+  function parseBomDaily(xml, code) {
+    const i = xml.indexOf('<area aac="' + code + '"'); if (i < 0) return null;
+    const area = xml.slice(i, xml.indexOf('</area>', i)), rain = [], temps = [], days = [];
+    for (const [, head, body] of area.matchAll(/<forecast-period ([^>]*)>([\s\S]*?)<\/forecast-period>/g)) {
+      const at = k => (head.match(new RegExp(k + '="([^"]*)"')) || [])[1], el = k => (body.match(new RegExp('type="' + k + '"[^>]*>([^<]*)<')) || [])[1];
+      const a = Date.parse(at('start-time-utc')), b = Date.parse(at('end-time-utc')); if (!(b > a)) continue;
+      const range = el('precipitation_range'), pop = num((el('probability_of_precipitation') || '').replace('%', '')), n = range ? range.match(/[\d.]+/g).map(Number) : null;
+      const mm = n ? (n[0] + n[n.length - 1]) / 2 : pop !== null && pop <= 20 ? 0 : null;
+      if (mm !== null) rain.push({ a, b, mm });
+      const lo = num(el('air_temperature_minimum')), hi = num(el('air_temperature_maximum'));
+      if (lo !== null) temps.push([b - 19 * H, lo]); // about 5 am
+      if (hi !== null) temps.push([b - 10 * H, hi]); // about 2 pm
+      days.push({ a, b, range: range || '', pop, words: el('precis') || '' });
+    }
+    // fill the hours between each low and high with a smooth curve
+    const hourlyTemps = []; for (let k = 1; k < temps.length; k++) for (let t = temps[k - 1][0]; t < temps[k][0]; t += H)
+      hourlyTemps.push([t, temps[k - 1][1] + (temps[k][1] - temps[k - 1][1]) * (1 - Math.cos(Math.PI * (t - temps[k - 1][0]) / (temps[k][0] - temps[k - 1][0]))) / 2]);
+    return { id: 'bom', name: 'Bureau of Meteorology', note: '', rain, temps: hourlyTemps, chance: [], days, noPast: true };
+  }
   function parseMetNo(json) {
     const ts = ((json.properties || {}).timeseries) || [], rain = [], temps = []; let end = 0;
     for (const x of ts) {
@@ -228,12 +250,15 @@
     const out = []; for (let t = nine; t > from; t -= 24 * H) if (dayBin(radar, t) === null && dayGrid(grid, t) === null) out.push(t);
     return out;
   }
-  function spotRain(radar, gauges, hours, nine, grid) {
-    if (!hours) return null;
+  // timing(a, b) is a weather model's rain between two times. It splits a day the gauges no longer cover.
+  // span = [from, to] asks for a fixed stretch of the past instead of the last so many hours.
+  function spotRain(radar, gauges, hours, nine, grid, timing, span) {
+    if (!hours && !span) return null;
     const live = !!(radar && radar.hour), end = live ? radar.hour.t : Math.max(0, ...gauges.map(g => g.lastRain)); if (!end) return null;
-    const from = end - hours * H;
-    const byGauge = () => { const v = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - hours * H, g.lastRain) }))); return v === null ? null : { mm: v, lo: v, hi: v, end, radar: false, map: false }; };
-    if (!live && hours <= 72) { const v = byGauge(); if (v) return v; }
+    const from = span ? span[0] : end - hours * H, to = span ? Math.min(end, span[1]) : end;
+    if (to <= from) return null;
+    const byGauge = () => { if (span) return null; const v = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - hours * H, g.lastRain) }))); return v === null ? null : { mm: v, lo: v, hi: v, end, radar: false, map: false }; };
+    if (!live && !span && hours <= 72) { const v = byGauge(); if (v) return v; }
     let last = [0, 0], hour = 0;
     if (live) {
       last = levels(radar.hour.bin);
@@ -254,12 +279,14 @@
     }
     let mm = 0, lo = 0, hi = 0;
     for (const p of parts) {
-      const a = Math.max(p.a, from); if (a >= p.b) continue;
-      const whole = gaugeRain(gauges, p.a, p.b), part = gaugeRain(gauges, a, p.b);
+      const a = Math.max(p.a, from), b = Math.min(p.b, to); if (a >= b) continue;
+      const whole = gaugeRain(gauges, p.a, p.b), part = gaugeRain(gauges, a, b), full = b - a >= p.b - p.a;
       if (!p.r) { if (part === null) return byGauge(); mm += part; lo += part; hi += part; continue; }
-      const f = whole !== null && part !== null && whole >= 0.2 ? Math.min(1, part / whole) : (p.b - a) / (p.b - p.a);
+      const tw = full || !timing ? null : timing(p.a, p.b), tp = tw ? timing(a, b) : null;
+      const f = full ? 1 : whole !== null && part !== null && whole >= 0.2 ? Math.min(1, part / whole) : tp !== null && tw >= 0.2 ? Math.min(1, tp / tw) : (b - a) / (p.b - p.a);
       mm += f * clamp(whole === null ? (p.r[0] + p.r[1]) / 2 : whole, p.r); lo += f * p.r[0]; hi += f * p.r[1];
     }
+    if (span) return { mm, lo, hi, end: to, radar: live, map };
     return { mm: Math.max(mm, hour), lo: Math.max(lo, last[0]), hi: Math.max(hi, last[1]), end, radar: live, map };
   }
   // Temperature at the spot: each gauge's reading, shifted by the difference a weather model gives between the
@@ -335,6 +362,6 @@
   const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
 
   g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, pixel, readBin, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
-    parseBomHourly, parseMetNo, parseWttr, hourly, middle, score, rank, note, prune, chanceIn, mm };
+    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, note, prune, chanceIn, mm };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);

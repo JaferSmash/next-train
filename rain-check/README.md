@@ -7,6 +7,7 @@ A small, ad-free Android weather app: how much it rained, how much it will rain,
 ## What it does
 - Rain in the last 1 hour, 24 hours or any time up to 30 days at your exact spot, from Bureau of Meteorology rain radar (squares of about 500 m) and the gauges around you.
 - Rain expected in the next 1 hour, 8 hours or any time up to 7 days.
+- Rain between two days, from 30 days ago to 7 days ahead, day by day. Days run from midnight to midnight.
 - Temperature now, today's low and high so far, and what's still to come.
 - Compares up to 11 sources and lists the most accurate first.
 - Location from GPS, a place search or coordinates. Settings are saved. A favourite saves a location with its rain times.
@@ -16,6 +17,8 @@ The Bureau's rainfall radar pictures give a range, such as 1 to 5 mm, for the sq
 
 ## How sources are ranked
 Each source's forecast from a day earlier is compared with what the nearest gauge then measured. Rain, judged in 3-hour blocks, counts for 70 points and temperature for 30. Readings are kept on the phone for 30 days, so the ranking gets steadier with use. Sources with no public archive are scored from forecasts the app saves when it's opened. If no gauge answers, sources are compared with the middle of all the estimates instead, and the app says so.
+
+The Bureau's official forecast comes from its daily town forecasts, for the nearest of 656 towns. It gives one range a day, so the app uses the middle and spreads it over the day. `app/assets/places.js` lists the towns; their coordinates were looked up by name with Open-Meteo's place search and the Bureau's station list.
 
 ## How it's built
 - `app/assets/core.js` has the weather maths, `app.js` the screens. `app/src/` is a thin Java wrapper for location, downloads and updates.

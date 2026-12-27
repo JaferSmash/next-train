@@ -62,6 +62,14 @@ th:first-child,td:first-child{text-align:left;padding-left:0}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.top h2{margin:0;font-size:22px}
 .page input[type=text]{width:100%;min-height:48px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:16px}
 .page .wide{width:100%;margin:0 0 12px}
+#dayPick{width:100%}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px 0;text-align:center}
+.cal button{border:0;border-radius:0;background:none;padding:0;min-height:46px;font-weight:500}
+.cal button:disabled{color:var(--mute);opacity:.45}
+.cal button.today{text-decoration:underline;text-underline-offset:4px;font-weight:800}
+.cal button.mid{background:var(--card)}
+.cal button.end{background:var(--btn);color:#fff;border-radius:10px;font-weight:700}
+.dayBar{position:sticky;bottom:0;display:flex;gap:8px;padding:12px 0;background:var(--bg)}#dayShow{flex:1}
 .hit{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0;font-weight:400}
 .hit b{display:block}
 .fv{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}.fv div{flex:1}
@@ -89,6 +97,11 @@ h3{font-size:16px;margin:24px 0 6px}
   <div class="big" id="nextBig"></div><div id="nextSub"></div>
 </section>
 <section>
+  <h2>Rain between two days</h2>
+  <button id="dayPick" class="wide"></button>
+  <div id="days"></div>
+</section>
+<section>
   <h2>How hot it is</h2>
   <div class="big" id="tNow"></div><div id="tSub"></div>
   <div class="temps" id="temps"></div>
@@ -112,7 +125,14 @@ h3{font-size:16px;margin:24px 0 6px}
   <div id="favList"></div>
   <div style="display:flex;gap:8px;margin-top:12px"><input type="text" id="favName" aria-label="Name for this favourite" placeholder="Name"><button id="favAdd">Save current</button></div>
 </div></div>
+<div id="dayPage" class="page"><div class="in">
+  <div class="top"><h2>Choose days</h2><button id="dayClose">Cancel</button></div>
+  <div id="dayHint" class="small" role="status"></div>
+  <div id="cal"></div>
+  <div class="dayBar"><button id="dayClear">Clear</button><button id="dayShow" class="primary">Show rain</button></div>
+</div></div>
 <script src="core.js"></script>
+<script src="places.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

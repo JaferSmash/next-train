@@ -17,6 +17,10 @@ assert.deepEqual(C.states(-27.47, 153.03), ['Q']); assert.deepEqual(C.states(-28
 // single-model answers have no suffix, and null is not zero
 const om = C.parseOpenMeteo({ hourly: { time: [3600, 7200], precipitation: [1, null], temperature_2m: [20, 21] } }, ['gfs_seamless'])[0];
 assert.equal(om.rain.length, 1); assert.equal(om.temps.length, 2);
+// the Bureau's daily forecast: middle of the range, dry when the chance is small, unknown for a likely wet rest-of-today
+const per = (a, b, x) => `<forecast-period index="0" start-time-utc="2026-12-${a}:00Z" end-time-utc="2026-12-${b}:00Z">${x}</forecast-period>`, pop = n => `<text type="probability_of_precipitation">${n}%</text>`;
+const bd = C.parseBomDaily(`<area aac="A2">x</area><area aac="A1" type="location">${per('27T05:00', '27T14:00', pop(50))}${per('27T14:00', '28T14:00', '<element type="precipitation_range">0 to 4 mm</element><element type="air_temperature_minimum" units="Celsius">20</element><element type="air_temperature_maximum" units="Celsius">30</element>' + pop(60))}${per('28T14:00', '29T14:00', pop(10))}</area>`, 'A1');
+assert.deepEqual(bd.rain.map(r => r.mm), [2, 0]); assert.equal(bd.days.length, 3); near(bd.temps[0][1], 20); assert.equal(new Date(bd.temps[0][0]).getUTCHours(), 19); assert.equal(C.parseBomDaily('<a/>', 'A1'), null);
 // 1-hour then 6-hour blocks must not overlap
 const mn = C.parseMetNo({ properties: { timeseries: [['2026-12-27T00:00:00Z', 1, 9], ['2026-12-27T01:00:00Z', null, 6], ['2026-12-27T06:00:00Z', null, 5], ['2026-12-27T07:00:00Z', null, 3]].map(([time, a, b]) => ({ time, data: { instant: { details: { air_temperature: 20 } }, ...(a !== null && { next_1_hours: { details: { precipitation_amount: a } } }), next_6_hours: { details: { precipitation_amount: b } } } })) } });
 assert.deepEqual(mn.rain.map(r => r.mm), [1, 6, 3]);
@@ -44,6 +48,11 @@ assert.deepEqual(C.daysMissing(rad, {}, nine, nine - 120 * H), [nine - 72 * H, n
 const month = C.spotRain(rad, G, 720, nine, grid); assert(month.map); near(month.mm, 15 + 26 + 16 / 24);
 assert.equal(C.spotRain(rad, G, 720, nine, {}), null); assert.equal(C.spotRain(rad, G, 0, nine, grid), null);
 near(C.spotRain(null, G, 720, nine, Object.assign({ [nine]: 4, [nine - 24 * H]: 0, [nine - 48 * H]: 0 }, grid)).mm, 2 + 4 + 26 + 16 / 24);
+// a fixed stretch: whole days, a day split by the model's timing, and today up to now
+near(C.spotRain(rad, G, 0, nine, grid, null, [nine - 24 * H, nine]).mm, 10); near(C.spotRain(rad, G, 0, nine, grid, null, [nine - 120 * H, nine - 96 * H]).mm, 1);
+const late = (a, b) => Math.max(0, Math.min(b, nine - 100 * H) - Math.max(a, nine - 101 * H)) / H * 5;
+near(C.spotRain(rad, G, 0, nine, grid, late, [nine - 105 * H, nine - 96 * H]).mm, 1); near(C.spotRain(rad, G, 0, nine, grid, late, [nine - 120 * H, nine - 105 * H]).mm, 0);
+near(C.spotRain(rad, G, 0, nine, grid, null, [nine, end + 5 * H]).mm, 5); assert.equal(C.spotRain(rad, G, 0, nine, {}, null, [nine - 120 * H, nine - 96 * H]), null);
 // the .Z reader and the map lookup: value rises 1 mm per row and 0.1 mm per column
 const Z = require('./z.js'), row9 = r => ' ' + Array.from({ length: 886 }, (_, c) => (r + c / 10).toFixed(1)).join(' ') + '\n';
 const file = Z('ncols 886\nnrows 691\nxllcenter 112.0000\nyllcenter -44.5000\ncellsize 0.0500\nnodata_value 99999.90\n' + Array.from({ length: 8 }, (_, r) => row9(r)).join(''));
