@@ -9,11 +9,17 @@ A small, ad-free Android weather app: how much it rained, how much it will rain,
 - Rain expected in the next 1 hour, 8 hours or any time up to 7 days.
 - Rain between two days, from 30 days ago to 7 days ahead, day by day. Days run from midnight to midnight.
 - Temperature now, today's low and high so far, and what's still to come, with a chart of 24 hours either side of now. Rain has the same chart.
+- Will my washing dry if I hang it now: yes, maybe or no, when it should be dry, and when to get it off the line before rain.
 - Compares up to 11 sources on their own page, the local forecast first and the rest by accuracy. Tap any number for the details behind it.
 - Location from GPS, a place search or coordinates. Settings are saved. A favourite saves a location with its rain times.
 
 ## How rain at your spot is worked out
 The Bureau's rainfall radar pictures give a range, such as 1 to 5 mm, for the square you're in. The app blends the gauges around you, closer ones counting for more, to pick a value inside that range, and uses their timing when the window covers part of a day. The legend labels only some of the range steps; the ones between are estimates checked against gauge totals. The radar pictures go back 7 days. Older days come from the Bureau's daily rainfall map (5 km squares), about 3 MB the first time you look back 30 days at a place. These pictures come from 31 radars, each covering a 256 km square; the closest one that includes your spot is used, however far off. Where none does, the app finds the closest of 65 radars that can still see your spot (up to about 256 km north, south, east or west) and reads how hard it has been raining there over the last half hour. That's a rougher guide, with rates estimated from the legend colours, so it only helps with the last hour and counts like a gauge 20 km away. Where no radar reaches at all, the blended gauges are used alone. Temperature blends the stations around you, adjusted for the difference a weather model gives between each station and your spot.
+
+## How the washing answer is worked out
+Drying time comes from the Penman evaporation equation, using hourly humidity, temperature, wind and sun from Open-Meteo, or MET Norway if that doesn't answer. The nearest Bureau station's latest reading corrects the next few hours. The amount of water in the cloth is an assumption, set so the times match published ones: 1 to 2 hours for clothes on a sunny summer day, most of a winter's day for towels. It hasn't been checked against real washing.
+
+Rain could start once a quarter of the hourly sources have had 0.3 mm. It's likely once half have, or a quarter on a day the Bureau gives at least a 50% chance. The answer is yes if clothes dry before rain could start, maybe if they dry before it's likely, and no otherwise. A yes becomes a maybe if it rained in the last hour or the Bureau's chance for the drying time is 50% or more.
 
 ## How sources are ranked
 The Bureau of Meteorology's forecast comes first. It loses that place only if at least 10 days of checks, some with rain, show another source scoring at least 10 points better. The other sources go by score:
