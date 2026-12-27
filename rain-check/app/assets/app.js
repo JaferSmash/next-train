@@ -23,7 +23,7 @@
 
   // ---- loading ----
   let D = null, run = 0, pending = 0;
-  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, far: null, air: null, airMet: null, temps: [], grid: {}, long: false, tz: null });
+  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, far: null, air: null, airMet: null, storms: [], path: null, temps: [], grid: {}, long: false, tz: null });
   const same = (a, b) => a && b && C.km(a.lat, a.lon, b.lat, b.lon) < 0.25;
   const cell = p => p.lat.toFixed(1) + ',' + p.lon.toFixed(1);
 
@@ -51,7 +51,8 @@
       C.parseOpenMeteo(j, m).forEach(add);
     }));
     job('Past forecasts', om('https://previous-runs-api.open-meteo.com/v1/forecast', 'temperature_2m_previous_day1,precipitation_previous_day1', 14, (j, m) => Object.assign(N.prev, C.parsePrevious(j, m))));
-    job('MET Norway', fetchJson('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + p.lat.toFixed(3) + '&lon=' + p.lon.toFixed(3)).then(j => { add(C.parseMetNo(j)); N.airMet = C.parseMetAir(j, p.lat, p.lon); }));
+    job('MET Norway', fetchJson('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + p.lat.toFixed(3) + '&lon=' + p.lon.toFixed(3)).then(j => { add(C.parseMetNo(j)); N.airMet = C.parseMetAir(j, p.lat, p.lon); N.storms.push(C.metStorms(j)); }));
+    job('Storm forecast', om('https://api.open-meteo.com/v1/forecast', 'weather_code,cape,wind_gusts_10m,precipitation', 0, (j, m) => { N.storms.push(...C.parseStorms(j, m)); }));
     job('Humidity and wind', fetchJson('https://api.open-meteo.com/v1/forecast?' + ll + '&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,shortwave_radiation&wind_speed_unit=ms&forecast_days=4&timeformat=unixtime&timezone=auto').then(j => { N.air = C.parseAir(j); }));
     job('World Weather Online', fetchJson('https://wttr.in/' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3) + '?format=j1').then(j => { N.wttr = j; }));
     const st = C.states(p.lat, p.lon);
@@ -59,6 +60,7 @@
       job('Bureau forecast', bureau(p, T).then(add));
       job('Bureau rain gauges', gauges(p, st, T).then(g => { N.gauges = g; N.temps = C.spotTemps(g, null); return spotModel(p, g).then(m => { N.temps = C.spotTemps(g, m); }).catch(() => { }); }));
       if (C.radarsNear(p.lat, p.lon).length || C.radarsFar(p.lat, p.lon).length) job('Bureau rain radar', radar(p).then(r => { N.radar = r; }, () => farRadar(p).then(r => { N.far = r; })));
+      if (loopRadars(p).length) job('Bureau radar loop', radarLoop(p).then(r => { N.path = r; }));
     }
     pending = jobs.length; status();
     Promise.all(jobs).then(() => {
@@ -142,10 +144,26 @@
     }
     throw err;
   }
-  function square(b64, x, y) {
+  // Follows the rain on the closest radar's last half hour of pictures, to see whether it's heading here and when it lands
+  const loopRadars = p => C.radarsFar(p.lat, p.lon).filter(r => r.km <= 150).slice(0, 3);
+  async function radarLoop(p) {
+    let err = new Error('no radar near enough');
+    for (const r of loopRadars(p)) {
+      const [x, y] = C.pixel(r, p.lat, p.lon, 1);
+      try {
+        const l = (await pictureList(r.id, '2')).slice(-7);
+        const frames = (await Promise.all(l.map(async i => ({ t: i.t, map: C.rainMap(await square(await fetchText('https://reg.bom.gov.au' + i.path, true), x, y, 128)) })).map(q => q.catch(() => null)))).filter(Boolean), last = frames[frames.length - 1];
+        if (last && now() - last.t < 25 * 60e3) return Object.assign({ radar: true }, C.arrival(frames) || { t: last.t, lost: true });
+        err = new Error('out of date');
+      } catch (e) { err = e; }
+    }
+    throw err;
+  }
+  // Colours around a point: 5 x 5 pixels, or half pixels either side
+  function square(b64, x, y, half) {
     return new Promise((ok, no) => {
       const im = new Image(); im.onerror = () => no(new Error('unreadable picture'));
-      im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'); g.drawImage(im, 0, 0); ok(Array.from(g.getImageData(x - 2, y - 2, 5, 5).data)); };
+      im.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'); g.drawImage(im, 0, 0); ok(half ? g.getImageData(x - half, y - half, 2 * half, 2 * half).data : Array.from(g.getImageData(x - 2, y - 2, 5, 5).data)); };
       im.src = 'data:image/png;base64,' + b64;
     });
   }
@@ -284,7 +302,7 @@
         (cs ? `<div class="small">Highest chance in any hour: ${Math.round(cs.c)}%${cs.x === s ? '' : ' (' + esc(cs.x.name) + ')'}</div>` : '');
     }
 
-    days(T, src); heat(T, src); wash(T, src); ranks(T, src, est, fc, P, N);
+    days(T, src); heat(T, src); wash(T, src); storm(T, src); ranks(T, src, est, fc, P, N);
   }
 
   // A model's rain between two times, used only to tell when in a day the measured rain fell
@@ -426,12 +444,45 @@
     show('tempList', !cs.length ? '' : list('Temperature', r => deg(r.c)));
   }
 
+  // ---- storm clock ----
+  // Forecasts are hourly, so the countdown runs in minutes, not seconds
+  const until = ms => { const m = Math.max(0, Math.round(ms / 60e3)); return m < 60 ? m + ' min' : m < 48 * 60 ? Math.floor(m / 60) + ' h ' + m % 60 + ' min' : Math.floor(m / 1440) + ' days ' + Math.floor(m % 1440 / 60) + ' h'; };
+  const LOOK = 3; // days ahead
+  function storm(T, src) {
+    const path = D.path && !D.path.lost ? D.path : null, c = pending && !D.at ? null : C.stormClock(src, D.storms || [], path, T, T + LOOK * DAY), blank = pending ? 'Loading…' : 'No forecast';
+    const none = 'None in sight', dayOf = d => d.a <= T ? 'Today' : fmt(d.a, { weekday: 'long' });
+    const row = (name, x, extra, few) => {
+      const soon = x && (x.now || x.t - T < 60e3), text = !x ? extra ? extra[0] : none : x.now ? 'Now' : soon ? 'Within the hour' : until(x.t - T);
+      const sub = x ? (soon ? '' : (x.radar ? 'about ' : 'from about ') + when(x.radar ? Math.round(x.t / 300e3) * 300e3 : x.t) + ', ') + (x.radar ? (x.now ? 'raining here' : 'heading this way') : x.sure ? 'likely' : 'possible') + (x.why ? ', ' + x.why : '') : extra ? extra[1] : `next ${LOOK} days` + (few ? ', few sources answered' : '');
+      return `<div><span>${name}<span>${esc(sub)}</span></span><span><b>${esc(text)}</b></span></div>`;
+    };
+    const wait = n => `<div><span>${n}</span><span><b>–</b></span></div>`, names = ['First rain', 'Storm', 'Bad weather'];
+    if (!c || !c.known && !c.models && !c.seen) { $('clock').innerHTML = names.map(wait).join('') + `<span class="small">${blank}</span>`; $('stormSub').textContent = blank; return; }
+    const said = c.said ? [dayOf(c.said), 'possible, from the local forecast, no time given'] : null, gone = ['–', blank];
+    $('clock').innerHTML = row(names[0], c.rain, c.known || c.seen ? null : gone) + row(names[1], c.storm, said || (c.models ? null : gone), c.models < 3) + row(names[2], c.bad, said ? [said[0], 'possible storm, no time given'] : c.models ? null : gone, c.models < 3);
+    const p = c.seen, radar = !D.path ? (pending ? 'Checking the radar…' : 'No radar close enough to watch rain coming.') : !path ? "The radar is on, but the rain on it is too patchy to follow." : !p ? 'The radar picture is too old to use.'
+      : p.dry ? `At ${clock(p.t)} the radar showed no rain within about 130 km.` : p.at === null ? `At ${clock(p.t)} the radar showed rain about, but none heading here in the next hour.`
+        : p.at <= p.t ? `At ${clock(p.t)} the radar showed rain over you.` : `At ${clock(p.t)} the radar showed ${p.heavy ? 'heavy rain' : 'rain'} heading here at about ${Math.round(p.speed / 5) * 5} km/h.`;
+    const why = (n, x) => x && x.of ? `<div class="ln"><span>${n}, ${esc(when(x.t))}</span><b>${x.hit.length} of ${x.of} sources</b></div>` : '';
+    $('stormSub').innerHTML = `<div>${esc(radar)}</div>` + (c.said ? `<div>The Bureau says ${c.said.a <= T ? 'today' : esc(fmt(c.said.a, { weekday: 'long' }))}: ${esc(c.said.words)}</div>` : '') +
+      `<div class="lines">${why('Storm', c.storm)}${why('Bad weather', c.bad)}</div>` +
+      `<p class="small">Up to an hour ahead, first rain comes from following the radar. Beyond that, times come from hourly forecasts, so they can be out by hours, and storms are the hardest to time. "Possible" is when at least a quarter of the sources agree, and "likely" is when half do. Bad weather means a storm, 4 mm of rain in an hour, or gusts of 60 km/h.</p><p class="small">This isn't a warning service. Check bom.gov.au for warnings.</p>`;
+  }
+  // Keep the countdown moving, and look at the radar again every 5 minutes while the app is on screen
+  let looked = 0;
+  setInterval(() => {
+    if (document.hidden || !D || !D.at || pending || infoOpen()) return;
+    storm(now(), D.sources);
+    const d = D; if (now() - looked < 5 * 60e3 || now() - d.at < 5 * 60e3 || !C.states(d.place.lat, d.place.lon).length || !loopRadars(d.place).length) return;
+    looked = now(); radarLoop(d.place).then(r => { if (D === d) { d.path = r; storm(now(), d.sources); wash(now(), d.sources); } }, () => { });
+  }, 20e3);
+
   // ---- washing ----
   const when = t => t === dayStart(dayStart(now()) + 36 * H) ? 'midnight tonight' : clock(t).replace(':00', '') + (dayStart(t) === dayStart(now()) ? '' : dayStart(t) === dayStart(dayStart(now()) + 36 * H) ? ' tomorrow' : ' on ' + fmt(t, { weekday: 'long' }));
   const half = t => Math.ceil(t / (H / 2)) * H / 2; // drying times are estimates, so round up to the half hour
   function wash(T, src) {
     const g = D.gauges.find(x => x.air && T - x.air.t < 3 * H), last = C.spotRain(D.radar, D.gauges, 1, nineAm(T), D.grid, timing, null, D.far), wet = last && T - last.end < 1.5 * H && last.mm >= 0.2;
-    const air = [D.air, D.airMet].find(a => a && a.length), w = pending && !D.at ? null : C.washing(src, air, T, g ? g.air : null, wet);
+    const path = D.path && !D.path.lost && T - D.path.t < 25 * 60e3 ? D.path : null, air = [D.air, D.airMet].find(a => a && a.length), w = pending && !D.at ? null : C.washing(src, air, T, g ? g.air : null, wet, path && path.at);
     $('washBig').textContent = w ? { yes: 'Yes', maybe: 'Maybe', no: 'No' }[w.state] : '–';
     if (!w) { $('washMsg').textContent = pending ? 'Loading…' : 'No humidity or rain forecast right now.'; $('washSub').textContent = $('washMsg').textContent; return; }
     const soon = w.could !== null && w.could - T < H, rain = w.could === null ? '' : w.likely === w.could ? 'rain is likely' : 'rain could start';
