@@ -166,7 +166,7 @@
     return { id: 'wwo', name: 'World Weather Online', note: 'via wttr.in', rain, temps, chance, noPast: true };
   }
 
-  // ---- Bureau rainfall radar: gauge-adjusted rain on a grid of about 500 m, 128 km around each of these radars ----
+  // ---- Bureau rainfall radar: gauge-adjusted rain on a grid of about 500 m, in a 256 km square around each of these radars ----
   const RADARS = [['01', -37.691, 144.946], ['02', -37.852, 144.757], ['03', -34.264, 150.874], ['04', -32.732, 152.025],
     ['06', -28.8, 114.7], ['08', -25.957, 152.577], ['107', -20.751, 143.141], ['17', -17.948, 122.235],
     ['31', -34.95, 117.8], ['32', -33.83, 121.891], ['33', -32.129, 133.696], ['38', -33.097, 119.009],
@@ -175,27 +175,47 @@
     ['71', -33.701, 151.21], ['74', -18.997, 144.996], ['75', -20.711, 139.555], ['76', -43.112, 147.806],
     ['79', -30.36, 116.292], ['93', -29.969, 146.812], ['94', -33.552, 145.529], ['95', -35.998, 142.013],
     ['96', -32.744, 148.708], ['97', -34.287, 141.598], ['98', -25.696, 149.898]];
+  // Radars with no rainfall pictures. They only show how hard it's raining right now.
+  const RATE_ONLY = [['07', -15.453, 128.119], ['14', -37.75, 140.78], ['16', -20.372, 118.632], ['19', -16.817, 145.683],
+    ['22', -21.117, 149.217], ['23', -23.856, 151.262], ['24', -19.886, 148.075], ['25', -23.817, 133.9],
+    ['26', -31.933, 115.967], ['27', -31.157, 136.803], ['28', -29.622, 152.951], ['29', -22.104, 113.998],
+    ['36', -16.666, 139.167], ['37', -42.833, 147.51], ['39', -18.231, 127.663], ['42', -14.513, 132.446],
+    ['44', -25.03, 128.3], ['49', -36.03, 146.023], ['50', -27.606, 152.54], ['53', -29.5, 149.85],
+    ['55', -35.167, 147.467], ['56', -23.43, 144.29], ['63', -12.457, 130.925], ['67', -26.439, 147.349],
+    ['68', -37.888, 147.575], ['69', -31.024, 150.192], ['72', -23.55, 148.239], ['77', -11.649, 133.38],
+    ['78', -12.666, 141.924], ['106', -19.419, 146.551], ['108', -27.274, 151.993], ['111', -20.992, 116.876],
+    ['112', -12.269, 136.82], ['114', -24.888, 113.669]];
   const COLOURS = [[127, 254, 255], [127, 228, 255], [127, 203, 255], [127, 178, 255], [127, 153, 255], [127, 127, 204], [127, 255, 153], [127, 229, 127],
     [127, 204, 127], [255, 228, 127], [255, 203, 127], [255, 178, 127], [255, 127, 127], [229, 127, 127], [204, 127, 127], [255, 64, 64]];
   // Millimetres where each colour starts. The Bureau's legend labels 0.2, 10, 25, 50, 100 and 250;
   // the steps between are estimates checked against gauge totals.
   const STEPS = [0.2, 1, 5, 10, 15, 20, 25, 30, 40, 50, 65, 80, 100, 150, 200, 250, 350];
   const levels = bin => bin ? [STEPS[bin - 1], STEPS[bin]] : [0, 0];
-  const radarsNear = (lat, lon) => RADARS.map(r => ({ id: r[0], lat: r[1], lon: r[2], km: km(lat, lon, r[1], r[2]) })).filter(r => r.km <= 122).sort((x, y) => x.km - y.km);
-  // Where a place falls on a radar's 512 x 512 picture (256 km across, radar in the centre)
-  function pixel(r, lat, lon) {
+  // Where a place falls on a radar's 512 x 512 picture, radar in the centre. scale is pixels per km: 2 for rainfall pictures, 1 for the wider rain rate ones.
+  function pixel(r, lat, lon, scale = 2) {
     const q = Math.PI / 180, a = r.lat * q, b = lat * q, d = (lon - r.lon) * q;
-    const c = Math.acos(Math.min(1, Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(d))), k = 12742 * (c < 1e-9 ? 1 : c / Math.sin(c));
+    const c = Math.acos(Math.min(1, Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(d))), k = scale * 6371 * (c < 1e-9 ? 1 : c / Math.sin(c));
     return [Math.round(256 + k * Math.cos(b) * Math.sin(d)), Math.round(256 - k * (Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(d)))];
   }
   // rgba is the 5 x 5 block around the place. Use the centre, or the closest readable square if a caption covers it.
-  function readBin(rgba) {
-    const at = i => { const [r, g, b, a] = rgba.slice(i * 4, i * 4 + 4); if (a < 9) return 0; const j = COLOURS.findIndex(c => Math.abs(c[0] - r) + Math.abs(c[1] - g) + Math.abs(c[2] - b) < 7); return j < 0 ? null : j + 1; };
+  function readBin(rgba, colours = COLOURS) {
+    const at = i => { const [r, g, b, a] = rgba.slice(i * 4, i * 4 + 4); if (a < 9) return 0; const j = colours.findIndex(c => Math.abs(c[0] - r) + Math.abs(c[1] - g) + Math.abs(c[2] - b) < 7); return j < 0 ? null : j + 1; };
     const order = [...Array(25).keys()].sort((i, j) => Math.hypot(i % 5 - 2, (i / 5 | 0) - 2) - Math.hypot(j % 5 - 2, (j / 5 | 0) - 2));
     for (const i of order) { const v = at(i); if (v !== null) return v; }
     return null;
   }
-  const radarImages = html => [...html.matchAll(/theImageNames\[\d+\] = "(\/radar\/IDR\d+[BCD]\.T\.(\d{12})\.png)"/g)].map(m => ({ path: m[1], t: stamp(m[2]) }));
+  // Radars whose picture includes the place, closest first. The top and bottom strips of a picture are captions.
+  const inPicture = (list, lat, lon, scale) => list.map(r => ({ id: r[0], lat: r[1], lon: r[2], km: km(lat, lon, r[1], r[2]) })).sort((x, y) => x.km - y.km)
+    .filter(r => { const [x, y] = pixel(r, lat, lon, scale); return r.km < 400 && x >= 2 && x <= 509 && y >= 19 && y <= 491; });
+  const radarsNear = (lat, lon) => inPicture(RADARS, lat, lon, 2), radarsFar = (lat, lon) => inPicture(RADARS.concat(RATE_ONLY), lat, lon, 1);
+  // Rain rate pictures: colours from the Bureau's legend, which names them only light, moderate and heavy. The mm per hour are estimates.
+  const RATE_COLOURS = [[245, 245, 255], [180, 180, 255], [120, 120, 255], [20, 20, 255], [0, 216, 195], [0, 150, 144], [0, 102, 102], [255, 255, 0],
+    [255, 200, 0], [255, 150, 0], [255, 100, 0], [255, 0, 0], [200, 0, 0], [120, 0, 0], [40, 0, 0]];
+  const RATES = [0.2, 0.5, 1.5, 2.5, 4, 6, 10, 15, 20, 35, 50, 80, 120, 200, 300];
+  const readRate = rgba => { const b = readBin(rgba, RATE_COLOURS); return b === null ? null : b ? RATES[b - 1] : 0; };
+  // Average mm per hour over the pictures still up, about the last half hour. Null if fewer than three can be read.
+  const meanRate = v => { const ok = v.filter(x => x !== null); return ok.length < 3 ? null : ok.reduce((a, b) => a + b, 0) / ok.length; };
+  const radarImages = html => [...html.matchAll(/theImageNames\[\d+\] = "(\/radar\/IDR\d+[BCD2]\.T\.(\d{12})\.png)"/g)].map(m => ({ path: m[1], t: stamp(m[2]) }));
 
   // ---- rain at the exact spot ----
   // Several gauges blended, closer ones counting for more
@@ -252,12 +272,14 @@
   }
   // timing(a, b) is a weather model's rain between two times. It splits a day the gauges no longer cover.
   // span = [from, to] asks for a fixed stretch of the past instead of the last so many hours.
-  function spotRain(radar, gauges, hours, nine, grid, timing, span) {
+  // far = {t, mm}: what a distant radar says fell in the last hour. It counts like a gauge FAR_KM away.
+  const FAR_KM = 20;
+  function spotRain(radar, gauges, hours, nine, grid, timing, span, far) {
     if (!hours && !span) return null;
-    const live = !!(radar && radar.hour), end = live ? radar.hour.t : Math.max(0, ...gauges.map(g => g.lastRain)); if (!end) return null;
+    const live = !!(radar && radar.hour), dist = !live && far && hours === 1 ? far : null, end = live ? radar.hour.t : Math.max(0, ...gauges.map(g => g.lastRain)) || (dist ? dist.t : 0); if (!end) return null;
     const from = span ? span[0] : end - hours * H, to = span ? Math.min(end, span[1]) : end;
     if (to <= from) return null;
-    const byGauge = () => { if (span) return null; const v = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - hours * H, g.lastRain) }))); return v === null ? null : { mm: v, lo: v, hi: v, end, radar: false, map: false }; };
+    const byGauge = () => { if (span) return null; const v = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - hours * H, g.lastRain) })).concat(dist ? { km: FAR_KM, v: dist.mm } : [])); return v === null ? null : { mm: v, lo: v, hi: v, end, radar: false, map: false, far: !!dist }; };
     if (!live && !span && hours <= 72) { const v = byGauge(); if (v) return v; }
     let last = [0, 0], hour = 0;
     if (live) {
@@ -393,7 +415,7 @@
   }
   const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
 
-  g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, pixel, readBin, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
+  g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, radarsFar, pixel, readBin, readRate, meanRate, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
     parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, mm };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -10,9 +10,9 @@ function answer(u) {
   if (mode === 'down') throw new Error('offline');
   if (mode === 'nogauge' && u.host.includes('bom.gov')) throw new Error('HTTP 403');
   const q = u.searchParams;
-  if (u.pathname.includes('.loop.shtml')) { if (mode === 'noradar') throw new Error('HTTP 503'); const k = u.pathname.match(/IDR66([BCD])/); if (!k) throw new Error('HTTP 404'); const end = { B: NOW - 5 * 60e3, C: NOW - 40 * 60e3, D: Date.UTC(2026, 11, 26, 23) }[k[1]], step = { B: 5 * 60e3, C: H, D: 24 * H }[k[1]]; return Array.from({ length: 7 }, (_, i) => `theImageNames[${i}] = "/radar/IDR66${k[1]}.T.${st(end - (6 - i) * step).slice(0, 12)}.png";`).join('\n'); }
+  if (u.pathname.includes('.loop.shtml')) { if (mode === 'noradar') throw new Error('HTTP 503'); if (mode === 'far') { if (!/IDR502/.test(u.pathname)) throw new Error('HTTP 404'); return Array.from({ length: 7 }, (_, i) => `theImageNames[${i}] = "/radar/IDR502.T.${st(NOW - (40 - i * 5) * 60e3).slice(0, 12)}.png";`).join('\n'); } const k = u.pathname.match(/IDR66([BCD])/); if (!k) throw new Error('HTTP 404'); const end = { B: NOW - 5 * 60e3, C: NOW - 40 * 60e3, D: Date.UTC(2026, 11, 26, 23) }[k[1]], step = { B: 5 * 60e3, C: H, D: 24 * H }[k[1]]; return Array.from({ length: 7 }, (_, i) => `theImageNames[${i}] = "/radar/IDR66${k[1]}.T.${st(end - (6 - i) * step).slice(0, 12)}.png";`).join('\n'); }
   if (u.pathname.endsWith('.grid.Z')) { maps.push(u.pathname.slice(-24, -16)); return map; }
-  if (u.pathname.startsWith('/radar/')) return pictures[u.pathname[12]];
+  if (u.pathname.startsWith('/radar/')) return pictures[mode === 'far' ? 'R' : u.pathname[12]];
   if (q.get('latitude') && q.get('latitude').includes(',')) return q.get('latitude').split(',').map(() => ({ hourly: { time: [NOW / 1000 - 80 * 3600, NOW / 1000 + 7200], temperature_2m: [25, 25] } }));
   if (u.host.includes('open-meteo') && u.pathname.endsWith('/forecast')) {
     const m = q.get('models').split(','); if (mode === 'badmodel' && m.length > 1) throw new Error('HTTP 400');
@@ -32,7 +32,7 @@ function answer(u) {
 }
 (async () => {
   const b = await chromium.launch(), art = await b.newPage();
-  for (const [k, c] of [['B', 'rgb(127,254,255)'], ['C', 'rgb(127,178,255)'], ['D', 'rgb(127,254,255)']]) pictures[k] = await art.evaluate(c => { const e = document.createElement('canvas'); e.width = e.height = 512; const g = e.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 512, 512); return e.toDataURL().split(',')[1]; }, c);
+  for (const [k, c] of [['B', 'rgb(127,254,255)'], ['C', 'rgb(127,178,255)'], ['D', 'rgb(127,254,255)'], ['R', 'rgb(120,120,255)']]) pictures[k] = await art.evaluate(c => { const e = document.createElement('canvas'); e.width = e.height = 512; const g = e.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 512, 512); return e.toDataURL().split(',')[1]; }, c);
   for (const [name, scheme] of [['light', 'light'], ['dark', 'dark']]) {
     mode = 'ok';
     const p = await b.newPage({ viewport: { width: 390, height: 800 }, colorScheme: scheme }), errs = [];
@@ -77,7 +77,9 @@ function answer(u) {
     assert.equal(await p.getAttribute('#pastSeg [data-h="1"]', 'aria-pressed'), 'true');
     assert.match(await T('#dayPick'), /27 Nov/); await p.click('#dayPick'); await p.click('#dayClear'); assert.equal(await T('#days'), '');
     await p.click('#favs button'); await p.waitForTimeout(400); assert.match(await T('#pastSub'), /2 days/);
-    await p.click('#tNow'); await p.hover('#cRain'); assert.match(await T('#read'), /hour to/); await p.screenshot({ path: `${out}/${name}-temp.png` }); await p.click('#tempPage [data-close]');
+    assert(await p.isVisible('#tempChart svg')); await p.hover('#tempChart svg'); assert.match(await T('#tempChart .read'), /: \d+°/); await p.screenshot({ path: `${out}/${name}-chart.png`, fullPage: true });
+    for (const w of ['past', 'next']) { await p.click(`#${w}Big`); await p.hover(`#${w}Chart svg`); assert.match(await T(`#${w}Chart .read`), /mm|no rain data/); await p.screenshot({ path: `${out}/${name}-${w}chart.png` }); await p.click(`#${w}Page [data-close]`); }
+    await p.click('#tNow'); await p.click('#tempList summary'); assert(await p.isVisible('#tempList td')); await p.evaluate(() => onShow()); assert(await p.isVisible('#tempList td'), 'list stays open'); await p.screenshot({ path: `${out}/${name}-temp.png` }); await p.click('#tempPage [data-close]');
     await p.screenshot({ path: `${out}/${name}-2.png`, fullPage: true });
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll');
     await p.click('#place'); await p.fill('#q', 'brisb'); await p.waitForSelector('.hit'); await p.click('.hit'); await p.waitForTimeout(400); assert.equal(await T('#pName'), 'Brisbane');
@@ -86,7 +88,8 @@ function answer(u) {
     mode = 'nogauge'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#rankNote'), /weaker check/); assert.match(await T('#pastSub'), /Estimated by/); assert.match(await T('#sources'), /Bureau rain gauges \(HTTP 403\)/); assert.match(await T('#nextSub'), /closest to the other/);
     await p.screenshot({ path: `${out}/${name}-3.png` });
     mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
-    mode = 'noradar'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#pastSub'), /Worked out for your spot from the rain gauges around you/); mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
+    mode = 'noradar'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#pastSub'), /Worked out for your spot from the rain gauges around you, .*No rain radar reaches here/);
+    mode = 'far'; await p.click('#pastSeg [data-h="1"]'); await p.click('#refresh'); await p.waitForTimeout(700); assert.match(await T('#pastSub'), /gauges around you and the closest rain radar, .*see your spot is \d+ km away.*about 1\.5 mm an hour/); console.log(await T('#pastBig'), await T('#pastSub')); mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
     mode = 'down'; await p.click('#refresh'); await p.waitForTimeout(400); assert.match(await T('#msg'), /These numbers are from/); assert.match(await T('#pastSub'), /At your spot/);
     assert.deepEqual(errs, []); await p.close();
   }

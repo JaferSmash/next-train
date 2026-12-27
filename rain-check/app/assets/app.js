@@ -23,7 +23,7 @@
 
   // ---- loading ----
   let D = null, run = 0, pending = 0;
-  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, temps: [], grid: {}, long: false, tz: null });
+  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, far: null, temps: [], grid: {}, long: false, tz: null });
   const same = (a, b) => a && b && C.km(a.lat, a.lon, b.lat, b.lon) < 0.25;
   const cell = p => p.lat.toFixed(1) + ',' + p.lon.toFixed(1);
 
@@ -55,9 +55,9 @@
     job('World Weather Online', fetchJson('https://wttr.in/' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3) + '?format=j1').then(j => { N.wttr = j; }));
     const st = C.states(p.lat, p.lon);
     if (st.length) {
-job('Bureau forecast', bureau(p, T).then(add));
+      job('Bureau forecast', bureau(p, T).then(add));
       job('Bureau rain gauges', gauges(p, st, T).then(g => { N.gauges = g; N.temps = C.spotTemps(g, null); return spotModel(p, g).then(m => { N.temps = C.spotTemps(g, m); }).catch(() => { }); }));
-      if (C.radarsNear(p.lat, p.lon).length) job('Bureau rain radar', radar(p).then(r => { N.radar = r; }));
+      if (C.radarsNear(p.lat, p.lon).length || C.radarsFar(p.lat, p.lon).length) job('Bureau rain radar', radar(p).then(r => { N.radar = r; }, () => farRadar(p).then(r => { N.far = r; })));
     }
     pending = jobs.length; status();
     Promise.all(jobs).then(() => {
@@ -111,16 +111,31 @@ job('Bureau forecast', bureau(p, T).then(add));
     '&longitude=' + [p].concat(g).map(x => x.lon.toFixed(4)).join(',') + '&hourly=temperature_2m&past_days=3&forecast_days=2&timeformat=unixtime')
     .then(j => j.map(x => x.hourly.time.map((t, i) => [t * 1000, C.num(x.hourly.temperature_2m[i])]).filter(v => v[1] !== null)));
 
+  const pictureList = (id, kind) => fetchText('https://reg.bom.gov.au/products/IDR' + id + kind + '.loop.shtml').then(C.radarImages);
   // Reads the Bureau's rainfall pictures at the exact spot. Tries the next radar if the closest is off the air.
   async function radar(p) {
-    let err = null;
-    for (const r of C.radarsNear(p.lat, p.lon).slice(0, 2)) {
-      const [x, y] = C.pixel(r, p.lat, p.lon), list = k => fetchText('https://reg.bom.gov.au/products/IDR' + r.id + k + '.loop.shtml').then(C.radarImages);
+    let err = new Error('no rainfall picture here');
+    for (const r of C.radarsNear(p.lat, p.lon).slice(0, 4)) {
+      const [x, y] = C.pixel(r, p.lat, p.lon), list = k => pictureList(r.id, k);
       const read = async i => i ? { t: i.t, bin: C.readBin(await square(await fetchText('https://reg.bom.gov.au' + i.path, true), x, y)) } : null;
       try {
         const [b, c, d] = await Promise.all([list('B'), list('C'), list('D')]);
         const [hour, since, ...days] = await Promise.all([read(b[b.length - 1]), read(c[c.length - 1]).catch(() => null)].concat(d.slice(-7).map(i => read(i).catch(() => ({ t: i.t, bin: null })))));
-        if (hour && hour.bin !== null && now() - hour.t < 1.5 * H) return { id: r.id, hour, since: since && since.bin !== null ? since : null, days };
+        if (hour && hour.bin !== null && now() - hour.t < 1.5 * H) return { id: r.id, km: r.km, hour, since: since && since.bin !== null ? since : null, days };
+        err = new Error('out of date');
+      } catch (e) { err = e; }
+    }
+    throw err;
+  }
+  // With no rainfall picture for this spot, the closest radar that can still see it gives how hard it has been raining there lately
+  async function farRadar(p) {
+    let err = new Error('no radar reaches here');
+    for (const r of C.radarsFar(p.lat, p.lon).slice(0, 4)) {
+      const [x, y] = C.pixel(r, p.lat, p.lon, 1);
+      try {
+        const l = (await pictureList(r.id, '2')).slice(-7), last = l[l.length - 1];
+        const mm = C.meanRate(await Promise.all(l.map(async i => C.readRate(await square(await fetchText('https://reg.bom.gov.au' + i.path, true), x, y))).map(q => q.catch(() => null))));
+        if (mm !== null && now() - last.t < H) return { id: r.id, km: r.km, t: last.t, mm };
         err = new Error('out of date');
       } catch (e) { err = e; }
     }
@@ -224,6 +239,8 @@ job('Bureau forecast', bureau(p, T).then(add));
     inp.onblur = () => setTimeout(draw); // may switch between hours and days
   }
 
+  const farNote = () => pending ? 'Checking rain radar…' : !D.far ? 'No rain radar reaches here.'
+    : `The closest radar that can see your spot is ${dist(D.far.km)} away. In the half hour to ${clock(D.far.t)} it saw ${D.far.mm ? `rain of about ${C.mm(D.far.mm)} mm an hour` : 'no rain'} there.${D.far.km > 100 ? ' From that far it can miss light rain.' : ''}`;
   const big = v => v === null ? '–' : C.mm(v) + '<i>mm</i>';
   function draw() {
     status(); favs();
@@ -233,7 +250,7 @@ job('Bureau forecast', bureau(p, T).then(add));
     const T = now(), P = pastH(), N = nextH(), src = D.sources, none = 'Tap a button above to add time.';
 
     // past
-    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P, nineAm(T), D.grid, timing), busy = P > 72 && !spot && (filling === D || pending || longer);
+    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P, nineAm(T), D.grid, timing, null, D.far), busy = P > 72 && !spot && (filling === D || pending || longer);
     const est = src.map(s => s.noPast || !P ? null : C.rainIn(s.rain, T - P * H, T)), ei = est.findIndex(v => v !== null);
     $('pastMsg').textContent = !P ? none : busy ? (filling === D ? `Loading older days, ${left} to go…` : 'Loading…') : !spot && ei < 0 ? (pending ? 'Loading…' : 'No rain data for this time.') : '';
     if (!P || busy) {
@@ -243,11 +260,11 @@ job('Bureau forecast', bureau(p, T).then(add));
       $('pastBig').innerHTML = big(spot.mm);
       const range = spot.hi === 0 ? 'no rain' : `about ${C.mm(spot.lo)} to ${C.mm(spot.hi)} mm`;
       $('pastSub').textContent = spot.map ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. ${D.radar ? 'Recent days are from rain radar, about 500 m squares. Older days are' : 'Full days are'} from the Bureau's daily rainfall map, 5 km squares.` + ' Longer totals are estimates.'
-        : spot.radar ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. Rain radar shows ${range} on the 500 m square you're in.`
-        : g.length > 1 ? `Worked out for your spot from the rain gauges around you, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}` : `From the only gauge nearby, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}`;
+        : spot.radar ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. ${D.radar.km > 122 ? `The closest rain radar is ${dist(D.radar.km)} away, so it's less exact here. It` : 'Rain radar'} shows ${range} on the 500 m square you're in.`
+        : (g.length > 1 ? 'Worked out for your spot from the rain gauges around you' : g.length ? 'From the only gauge nearby' : 'From the closest rain radar') + (spot.far && g.length ? ' and the closest rain radar' : '') + `, in the ${hrs(P)} to ${clock(spot.end)}. ` + farNote();
     } else {
       $('pastBig').innerHTML = big(ei < 0 ? null : est[ei]);
-      $('pastSub').textContent = ei < 0 ? (pending ? 'Loading…' : 'No rain data for this time.') : `Estimated by ${src[ei].name}. ${pending ? 'Checking for rain gauges…' : 'No rain gauge nearby has reported.'}`;
+      $('pastSub').textContent = ei < 0 ? (pending ? 'Loading…' : 'No rain data for this time.') : `Estimated by ${src[ei].name}. ${pending ? 'Checking for rain gauges…' : 'No rain gauge nearby has reported. ' + farNote()}`;
     }
     $('gaugeBox').hidden = !g.length;
     $('gauges').innerHTML = g.length ? g.map(x => `<div class="ln"><span>${esc(x.g.name)}, ${dist(x.g.km)}</span><b>${C.mm(x.mm)} mm</b></div>`).join('') : '';
@@ -358,7 +375,7 @@ job('Bureau forecast', bureau(p, T).then(add));
     charts(T, g && { temps: g.temps, rainAt: (a, b) => C.blend(D.gauges.map(x => ({ km: x.km, v: C.rainIn(x.rain, a, b) }))) }, top);
   }
 
-  // Two charts on one time axis: 24 hours back, 24 hours ahead. Touch either to read an hour.
+  // 24 hours back, 24 hours ahead: temperature on the main screen, rain behind the two rain numbers. Touch one to read an hour.
   function charts(T, g, top) {
     const h0 = Math.floor(T / H) * H, a = h0 - 23 * H, rows = [];
     for (let t = a; t <= h0 + 24 * H; t += H) {
@@ -368,35 +385,43 @@ job('Bureau forecast', bureau(p, T).then(add));
       rows.push({ t, r, c, past });
     }
     const cs = rows.map(r => r.c).filter(v => v !== null), rs = rows.map(r => r.r).filter(v => v !== null);
-    if (!cs.length && !rs.length) { $('charts').innerHTML = ''; return; }
     const W = 360, L = 30, R = 6, X = i => L + (i + 0.5) * (W - L - R) / rows.length, bw = (W - L - R) / rows.length - 2;
     const ni = rows.filter(r => r.past).length, nx = (X(ni - 1) + X(ni)) / 2;
     const ticks = rows.map((r, i) => [r, i]).filter(([r]) => +fmt(r.t, { hour: 'numeric', hourCycle: 'h23' }) % 12 === 0)
       .map(([r, i]) => `<text x="${X(i)}" y="116" text-anchor="${i < 2 ? 'start' : i > rows.length - 3 ? 'end' : 'middle'}">${hr(r.t)}</text>`).join('');
     const grid = (v, y) => `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${L - 5}" y="${y + 4}" text-anchor="end">${v}</text>`;
     const nowL = `<line x1="${nx}" x2="${nx}" y1="6" y2="100" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+    const svg = (label, body) => `<svg viewBox="0 0 ${W} 120" role="img" aria-label="${label}">${body}${nowL}${ticks}<line class="cur" y1="6" y2="100" stroke="var(--ink)" visibility="hidden"/></svg>`;
+    const hint = '<div class="read small">Touch the chart to read an hour.</div>';
+    const list = (head, val) => `<details><summary>Show every hour as a list</summary><table><tr><th>Hour to</th><th>${head}</th></tr>${rows.map(r => `<tr><td>${esc(fmt(r.t, { weekday: 'short' }))} ${hr(r.t)}${r.past ? '' : ' forecast'}</td><td>${val(r)}</td></tr>`).join('')}</table></details>`;
+    const rainText = r => r.r === null ? 'no rain data' : C.mm(r.r) + ' mm';
+    const show = (id, html, text, span = ' ') => {
+      const box = $(id), was = box.querySelector('details'), open = was && was.open; box.innerHTML = html;
+      if (open && box.querySelector('details')) box.querySelector('details').open = true;
+      const pic = box.querySelector('svg'); if (!pic) return;
+      pic.onpointermove = pic.onpointerdown = e => {
+        const at = pic.getBoundingClientRect(), i = Math.max(0, Math.min(rows.length - 1, Math.floor(((e.clientX - at.left) * W / at.width - L) / ((W - L - R) / rows.length)))), r = rows[i], l = pic.querySelector('.cur');
+        l.setAttribute('x1', X(i)); l.setAttribute('x2', X(i)); l.setAttribute('visibility', 'visible');
+        box.querySelector('.read').textContent = `${fmt(r.t, { weekday: 'short' })}${span}${hr(r.t)}: ${text(r)}${r.past ? '' : ' (forecast)'}`;
+      };
+    };
+
     const max = [1, 2, 5, 10, 20, 50, 100, 200, 500].find(m => m >= Math.max(0, ...rs)) || 1000, yr = v => 100 - 84 * v / max;
     const bars = rows.map((r, i) => {
       if (!r.r) return ''; const h = Math.max(1.5, 100 - yr(r.r)), q = Math.min(2, h, bw / 2), x = X(i) - bw / 2;
       return `<path d="M${x} 100V${100 - h + q}q0 ${-q} ${q} ${-q}h${bw - 2 * q}q${q} 0 ${q} ${q}V100z" fill="var(${r.past ? '--rain' : '--rain2'})"/>`;
     }).join('');
+    const rain = !rs.length ? '' : '<div class="chartTitle">Rain each hour, mm <span class="small">24 hours either side of now</span></div>' +
+      svg('Rain each hour', grid(0, 100) + grid(max / 2, yr(max / 2)) + grid(max, yr(max)) + bars) +
+      `<div class="key small"><span><i style="background:var(--rain)"></i>${g ? 'From gauges around you' : 'Estimated'}</span><span><i style="background:var(--rain2)"></i>Forecast</span></div>` + hint + list('Rain', r => r.r === null ? '–' : C.mm(r.r) + ' mm');
+    for (const id of ['pastChart', 'nextChart']) show(id, rain, rainText, ', hour to ');
+
     const lo = Math.floor((Math.min(...cs) - 1) / 5) * 5, hi = Math.ceil((Math.max(...cs) + 1) / 5) * 5, yt = v => 100 - 84 * (v - lo) / (hi - lo);
-    const path = f => { let up = false, d = ''; rows.forEach((r, i) => { if (r.c === null || !f(r, i)) { up = false; return; } d += (up ? 'L' : 'M') + X(i).toFixed(1) + ' ' + yt(r.c).toFixed(1); up = true; }); return d; };
-    const svg = (id, label, body) => `<svg id="${id}" viewBox="0 0 ${W} 120" role="img" aria-label="${label}">${body}<line class="cur" y1="6" y2="100" stroke="var(--ink)" visibility="hidden"/></svg>`;
-    $('charts').innerHTML = `<div class="chartTitle">Rain each hour, mm <span class="small">24 hours either side of now</span></div>` +
-      svg('cRain', 'Rain each hour', grid(0, 100) + grid(max / 2, yr(max / 2)) + grid(max, yr(max)) + bars + nowL + ticks) +
-      `<div class="key small"><span><i style="background:var(--rain)"></i>${g ? 'From gauges around you' : 'Estimated'}</span><span><i style="background:var(--rain2)"></i>Forecast</span></div>` +
-      (cs.length ? `<div class="chartTitle">Temperature, °C <span class="small">dashed is forecast</span></div>` +
-        svg('cTemp', 'Temperature each hour', grid(lo, 100) + grid(hi, 16) + grid((lo + hi) / 2, 58) +
-          `<path d="${path((r, i) => i < ni)}" fill="none" stroke="var(--heat)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="${path((r, i) => i >= ni - 1)}" fill="none" stroke="var(--heat)" stroke-width="2" stroke-dasharray="4 4"/>` + nowL + ticks) : '') +
-      `<div id="read" class="small">Touch a chart to read an hour.</div>` +
-      `<details><summary>Show every hour as a list</summary><table><tr><th>Hour to</th><th>Rain</th><th>Temperature</th></tr>${rows.map(r => `<tr><td>${esc(fmt(r.t, { weekday: 'short' }))} ${hr(r.t)}${r.past ? '' : ' forecast'}</td><td>${r.r === null ? '–' : C.mm(r.r) + ' mm'}</td><td>${deg(r.c)}</td></tr>`).join('')}</table></details>`;
-    const move = e => {
-      const box = e.currentTarget.getBoundingClientRect(), i = Math.max(0, Math.min(rows.length - 1, Math.floor(((e.clientX - box.left) * W / box.width - L) / ((W - L - R) / rows.length)))), r = rows[i];
-      document.querySelectorAll('.cur').forEach(l => { l.setAttribute('x1', X(i)); l.setAttribute('x2', X(i)); l.setAttribute('visibility', 'visible'); });
-      $('read').textContent = `${fmt(r.t, { weekday: 'short' })}, hour to ${hr(r.t)}: ${r.r === null ? 'no rain data' : C.mm(r.r) + ' mm'}, ${deg(r.c)}${r.past ? '' : ' (forecast)'}`;
-    };
-    for (const id of ['cRain', 'cTemp']) if ($(id)) { $(id).onpointermove = move; $(id).onpointerdown = move; }
+    const path = f => { let up = false, d = ''; rows.forEach((r, i) => { if (r.c === null || !f(i)) { up = false; return; } d += (up ? 'L' : 'M') + X(i).toFixed(1) + ' ' + yt(r.c).toFixed(1); up = true; }); return d; };
+    show('tempChart', !cs.length ? '' : '<div class="chartTitle">Temperature, °C <span class="small">dashed is forecast</span></div>' +
+      svg('Temperature each hour', grid(lo, 100) + grid(hi, 16) + grid((lo + hi) / 2, 58) +
+        `<path d="${path(i => i < ni)}" fill="none" stroke="var(--heat)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="${path(i => i >= ni - 1)}" fill="none" stroke="var(--heat)" stroke-width="2" stroke-dasharray="4 4"/>`) + hint, r => deg(r.c));
+    show('tempList', !cs.length ? '' : list('Temperature', r => deg(r.c)));
   }
 
   const official = (s, T) => !s.days ? '' : s.days.filter(d => d.b > T).slice(0, 3).map((d, i) =>
