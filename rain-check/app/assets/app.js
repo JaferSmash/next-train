@@ -184,7 +184,7 @@ job('Bureau forecast', bureau(p, T).then(add));
     if (n < 48) return n === 1 ? '1 hour' : n + ' hours';
     const d = Math.floor(n / 24), h = n % 24; return d + ' days' + (h ? ' ' + h + (h === 1 ? ' hour' : ' hours') : '');
   };
-  const short = n => n < 48 ? n + ' h' : Math.floor(n / 24) + ' d' + (n % 24 ? ' ' + n % 24 + ' h' : '');
+  const short = n => n < 48 ? n + ' h' : n % 24 ? Math.floor(n / 24) + ' d ' + n % 24 + ' h' : n / 24 + ' days';
   const deg = v => v === null || v === undefined ? '–' : Math.round(v) + '°';
   const dist = k => k < 10 ? k.toFixed(1) + ' km' : Math.round(k) + ' km';
   const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
@@ -211,14 +211,16 @@ job('Bureau forecast', bureau(p, T).then(add));
     };
     const box = $(which + 'Cus'); box.hidden = !cus;
     if (!cus || box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    const len = S[which + 'C'], unit = len >= 48 ? 24 : 1; // from 2 days up, the box counts days
     const adds = [[4, '+4 h'], [8, '+8 h'], [24, '+24 h']].concat(max > 168 ? [[168, '+7 days']] : []);
-    box.innerHTML = `<div class="custom"><button data-d="-1" aria-label="One hour less">−</button><input type="number" inputmode="numeric" min="0" max="${max}" value="${S[which + 'C']}" aria-label="Hours"><button data-d="1" aria-label="One hour more">+</button><span class="small">hours, up to ${max / 24} days</span><button class="clr" data-d="0">Clear</button></div>` +
+    box.innerHTML = `<div class="custom"><button data-d="-1" aria-label="One hour less">−</button><input type="number" inputmode="numeric" min="0" max="${max / unit}" value="${Math.floor(len / unit)}" aria-label="${unit > 1 ? 'Days' : 'Hours'}"><button data-d="1" aria-label="One hour more">+</button><span class="small">${unit > 1 ? '<b>' + (len < 48 ? 'day' : 'days') + (len % 24 ? ' ' + len % 24 + ' h' : '') + '</b>' : 'hours'}, up to ${max / 24} days</span><button class="clr" data-d="0">Clear</button></div>` +
       [1, -1].map(m => `<div class="adds">${adds.map(a => `<button data-d="${m * a[0]}">${m > 0 ? a[1] : a[1].replace('+', '−')}</button>`).join('')}</div>`).join('');
     const inp = box.querySelector('input');
     const set = n => { if (!(n >= 0)) return; S[which + 'C'] = Math.min(max, Math.round(n)); save(); reach(); draw(); };
-    box.onclick = e => { const d = e.target.dataset.d; if (d !== undefined) { set(+d ? Math.max(0, S[which + 'C'] + +d) : 0); inp.value = S[which + 'C']; } };
-    inp.oninput = () => { if (+inp.value > max) inp.value = max; if (inp.value !== '') set(+inp.value); };
-    inp.onchange = () => { inp.value = S[which + 'C']; };
+    box.onclick = e => { const d = e.target.dataset.d; if (d !== undefined) { inp.blur(); set(+d ? Math.max(0, S[which + 'C'] + +d) : 0); } };
+    inp.oninput = () => { if (+inp.value > max / unit) inp.value = max / unit; if (inp.value !== '') set(+inp.value * unit); };
+    inp.onkeydown = e => { if (e.key === 'Enter') inp.blur(); };
+    inp.onblur = () => setTimeout(draw); // may switch between hours and days
   }
 
   const big = v => v === null ? '–' : C.mm(v) + '<i>mm</i>';
