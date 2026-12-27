@@ -21,6 +21,14 @@ assert.equal(om.rain.length, 1); assert.equal(om.temps.length, 2);
 const per = (a, b, x) => `<forecast-period index="0" start-time-utc="2026-12-${a}:00Z" end-time-utc="2026-12-${b}:00Z">${x}</forecast-period>`, pop = n => `<text type="probability_of_precipitation">${n}%</text>`;
 const bd = C.parseBomDaily(`<area aac="A2">x</area><area aac="A1" type="location">${per('27T05:00', '27T14:00', pop(50))}${per('27T14:00', '28T14:00', '<element type="precipitation_range">0 to 4 mm</element><element type="air_temperature_minimum" units="Celsius">20</element><element type="air_temperature_maximum" units="Celsius">30</element>' + pop(60))}${per('28T14:00', '29T14:00', pop(10))}</area>`, 'A1');
 assert.deepEqual(bd.rain.map(r => r.mm), [2, 0]); assert.equal(bd.days.length, 3); near(bd.temps[0][1], 20); assert.equal(new Date(bd.temps[0][0]).getUTCHours(), 19); assert.equal(C.parseBomDaily('<a/>', 'A1'), null);
+// local first, unless 10 or more days of checks with rain show another source clearly better
+const src = (id, exact, hours, more) => ({ id, acc: exact === null ? undefined : { exact, hours, wet: true }, ...more }), L = { local: true }, order = l => C.rank(l).map(x => x.id).join();
+assert.equal(order([src('a', .9, 300), src('b', null, 0, L), src('c', .5, 300)]), 'b,a,c'); assert.equal(order([src('a', .9, 300), src('b', .3, 100, L)]), 'b,a');
+assert.equal(order([src('a', .9, 300), src('b', .85, 300, L)]), 'b,a'); assert.equal(order([src('a', .9, 300), src('b', .7, 300, L)]), 'a,b');
+// the day's amount is kept while the other sources set the hours, and the gap before the local forecast starts is filled in
+const day = { rain: [{ a: 0, b: 4 * H, mm: 8 }] }; C.shape(day, [{ rain: [0, 1, 3, 0].map((mm, i) => ({ a: i * H, b: (i + 1) * H, mm })) }]); assert.deepEqual(day.rain.map(r => r.mm), [0, 2, 6, 0]);
+const two = [{ name: 'L', rain: [{ a: 2 * H, b: 6 * H, mm: 4 }] }, { name: 'I', rain: [{ a: 0, b: 6 * H, mm: 6 }] }], fcast = (a, b) => { const f = C.forecast(two, a, b); return f && [f.mm, f.from.map(x => x.name).join()]; };
+assert.deepEqual(fcast(0, 6 * H), [6, 'I,L']); assert.deepEqual(fcast(3 * H, 5 * H), [2, 'L']); assert.deepEqual(fcast(0, H), [1, 'I']); assert.equal(fcast(5 * H, 9 * H), null);
 // 1-hour then 6-hour blocks must not overlap
 const mn = C.parseMetNo({ properties: { timeseries: [['2026-12-27T00:00:00Z', 1, 9], ['2026-12-27T01:00:00Z', null, 6], ['2026-12-27T06:00:00Z', null, 5], ['2026-12-27T07:00:00Z', null, 3]].map(([time, a, b]) => ({ time, data: { instant: { details: { air_temperature: 20 } }, ...(a !== null && { next_1_hours: { details: { precipitation_amount: a } } }), next_6_hours: { details: { precipitation_amount: b } } } })) } });
 assert.deepEqual(mn.rain.map(r => r.mm), [1, 6, 3]);

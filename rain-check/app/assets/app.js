@@ -68,6 +68,7 @@ job('Bureau forecast', bureau(p, T).then(add));
         say(D && D.at ? "Couldn't reach the weather services. These numbers are from " + clock(D.at) + '.' : "Couldn't reach the weather services. Check your internet connection, then tap Refresh.");
         return draw();
       }
+      N.sources.filter(s => s.daily).forEach(s => C.shape(s, N.sources));
       N.at = T; learn(N, T); D = N; say(''); put('last', D); draw(); fill();
     });
   }
@@ -234,6 +235,7 @@ job('Bureau forecast', bureau(p, T).then(add));
     // past
     const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P, nineAm(T), D.grid, timing), busy = P > 72 && !spot && (filling === D || pending || longer);
     const est = src.map(s => s.noPast || !P ? null : C.rainIn(s.rain, T - P * H, T)), ei = est.findIndex(v => v !== null);
+    $('pastMsg').textContent = !P ? none : busy ? (filling === D ? `Loading older days, ${left} to go…` : 'Loading…') : !spot && ei < 0 ? (pending ? 'Loading…' : 'No rain data for this time.') : '';
     if (!P || busy) {
       $('pastBig').innerHTML = big(null);
       $('pastSub').textContent = !P ? none : filling === D ? `Loading older days, ${left} to go…` : 'Loading…';
@@ -242,21 +244,24 @@ job('Bureau forecast', bureau(p, T).then(add));
       const range = spot.hi === 0 ? 'no rain' : `about ${C.mm(spot.lo)} to ${C.mm(spot.hi)} mm`;
       $('pastSub').textContent = spot.map ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. ${D.radar ? 'Recent days are from rain radar, about 500 m squares. Older days are' : 'Full days are'} from the Bureau's daily rainfall map, 5 km squares.` + ' Longer totals are estimates.'
         : spot.radar ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. Rain radar shows ${range} on the 500 m square you're in.`
-        : g.length > 1 ? `Worked out for your spot from the gauges below, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}` : `From the only gauge nearby, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}`;
+        : g.length > 1 ? `Worked out for your spot from the rain gauges around you, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}` : `From the only gauge nearby, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}`;
     } else {
       $('pastBig').innerHTML = big(ei < 0 ? null : est[ei]);
       $('pastSub').textContent = ei < 0 ? (pending ? 'Loading…' : 'No rain data for this time.') : `Estimated by ${src[ei].name}. ${pending ? 'Checking for rain gauges…' : 'No rain gauge nearby has reported.'}`;
     }
-    $('gauges').innerHTML = g.length ? '<div class="small">Rain gauges around you</div>' + g.map(x => `<div class="ln"><span>${esc(x.g.name)}, ${dist(x.g.km)}</span><b>${C.mm(x.mm)} mm</b></div>`).join('') : '';
+    $('gaugeBox').hidden = !g.length;
+    $('gauges').innerHTML = g.length ? g.map(x => `<div class="ln"><span>${esc(x.g.name)}, ${dist(x.g.km)}</span><b>${C.mm(x.mm)} mm</b></div>`).join('') : '';
 
     // next
-    const fc = src.map(s => N ? C.rainIn(s.rain, T, T + N * H) : null), fi = fc.findIndex(v => v !== null), have = fc.filter(v => v !== null);
-    $('nextBig').innerHTML = big(fi < 0 ? null : fc[fi]);
-    if (fi < 0) $('nextSub').textContent = !N ? none : pending ? 'Loading…' : 'No forecast covers this time.';
+    const fc = src.map(s => N ? C.rainIn(s.rain, T, T + N * H) : null), f = C.forecast(src, T, T + N * H), have = fc.filter(v => v !== null);
+    $('nextBig').innerHTML = big(f ? f.mm : null); $('nextMsg').textContent = !N ? none : f || !pending ? '' : 'Loading…';
+    if (!f) $('nextSub').textContent = !N ? none : pending ? 'Loading…' : 'No forecast covers this time.';
     else {
-      const s = src[fi], cs = [s].concat(src).map(x => ({ x, c: C.chanceIn(x, T, T + N * H) })).find(x => x.c !== null);
+      const s = f.from[0], cs = [s].concat(src).map(x => ({ x, c: C.chanceIn(x, T, T + N * H) })).find(x => x.c !== null);
       const lo = C.mm(Math.min(...have)), hi = C.mm(Math.max(...have));
-      $('nextSub').innerHTML = `${s.acc ? 'From ' + esc(s.name) + (D.checked ? ', the most accurate here lately.' : ', the closest to the other sources lately.') : 'From ' + esc(s.name) + '.'} ` +
+      const last = f.from[f.from.length - 1];
+      $('nextSub').innerHTML = (f.split ? `From ${esc(s.name)} until ${esc(fmt(f.split, { weekday: 'long' }))}, then ${esc(last.name)}, which gives only a chance of rain for the rest of today. `
+        : s.local ? `From the ${esc(s.name)}, your local forecast. ` : `From ${esc(s.name)}${s.acc ? (D.checked ? ', the most accurate here lately' : ', the closest to the other sources lately') : ''}. `) +
         (have.length > 1 ? (lo === hi ? `All ${have.length} sources say ${lo} mm. ` : `The ${have.length} sources range from ${lo} to ${hi} mm. `) : '') +
         (cs ? `<div class="small">Highest chance in any hour: ${Math.round(cs.c)}%${cs.x === s ? '' : ' (' + esc(cs.x.name) + ')'}</div>` : '');
     }
@@ -278,7 +283,7 @@ job('Bureau forecast', bureau(p, T).then(add));
   const inReach = k => { const d = dayNo(k) - dayNo(dayKey(now())); return d >= -BACK && d <= AHEAD; };
   function days(T, src) {
     const r = S.range; $('dayPick').textContent = r ? (r[0] === r[1] ? dayName(r[0]) : dayName(r[0]) + ' to ' + dayName(r[1])) : 'Choose days';
-    if (!r) { $('days').innerHTML = ''; return; }
+    $('daysMore').hidden = !r; $('daysTitle').textContent = $('dayPick').textContent; if (!r) { $('daysBig').innerHTML = $('daysMsg').textContent = $('days').innerHTML = ''; return; }
     let sum = 0, lost = 0, fell = 0, will = 0, est = false; const rows = [], names = [], nine = nineAm(T);
     for (let n = dayNo(r[0]); n <= dayNo(r[1]); n++) {
       const k = keyOf(n), a = midnight(k), b = midnight(keyOf(n + 1)); let past = 0, next = 0;
@@ -287,8 +292,8 @@ job('Bureau forecast', bureau(p, T).then(add));
         past = s ? s.mm : timing(a, Math.min(b, T)); if (!s && past !== null) est = true;
       }
       if (b > T) {
-        const f = src.find(s => C.rainIn(s.rain, Math.max(a, T), b) !== null);
-        next = f ? C.rainIn(f.rain, Math.max(a, T), b) : null; if (f && !names.includes(f.name)) names.push(f.name);
+        const f = C.forecast(src, Math.max(a, T), b);
+        next = f ? f.mm : null; if (f) for (const s of f.from) if (!names.includes(s.name)) names.push(s.name);
       }
       const v = past === null || next === null ? null : past + next;
       if (v === null) lost++; else { sum += v; fell += past; will += next; }
@@ -299,7 +304,8 @@ job('Bureau forecast', bureau(p, T).then(add));
       : lost === n ? 'No rain data for these days.'
         : (from < T && to > T ? `${C.mm(fell)} mm so far and ${C.mm(will)} mm forecast. ` : from < T ? 'Rain at your spot. ' : '') + (names.length ? `Forecast from ${names.join(' and ')}. ` : '') +
           (est ? "Days the Bureau's records don't cover are model estimates. " : '') + (lost ? `${lost} of ${n} days have no data and aren't counted. ` : '') + 'Days run from midnight to midnight.';
-    $('days').innerHTML = `<div class="big">${big(wait || lost === n ? null : sum)}</div><div>${esc(sub)}</div>` + (wait || n < 2 ? '' : `<div class="lines">${rows.join('')}</div>`);
+    $('daysBig').innerHTML = big(wait || lost === n ? null : sum); $('daysMsg').textContent = wait || lost === n ? sub : '';
+    $('days').innerHTML = `<div>${esc(sub)}</div>` + (wait || n < 2 ? '' : `<div class="lines">${rows.join('')}</div>`);
   }
   let pick = [];
   function calendar() {
@@ -325,18 +331,30 @@ job('Bureau forecast', bureau(p, T).then(add));
   $('dayClear').onclick = () => { S.range = null; save(); closeDays(); draw(); };
   $('dayShow').onclick = () => { S.range = [pick[0], pick[1] || pick[0]]; save(); closeDays(); reach(); draw(); };
 
+  // Hour by hour, the first source in the list that has a value
+  function mix(T, src) {
+    const m = { name: '', temps: [], rain: [] }, h0 = Math.floor(T / H) * H;
+    for (let t = h0 - 24 * H; t <= h0 + 25 * H; t += H) {
+      const c = src.find(s => C.tempAt(s.temps, t) !== null), r = src.find(s => (t > T || !s.noPast) && C.rainIn(s.rain, t - H, t) !== null);
+      if (c) { m.temps.push([t, C.tempAt(c.temps, t)]); if (t === h0) m.name = c.name; }
+      if (r) m.rain.push({ a: t - H, b: t, mm: C.rainIn(r.rain, t - H, t) });
+    }
+    return m.temps.length || m.rain.length ? m : null;
+  }
   function heat(T, src) {
-    const near = D.gauges.filter(x => x.temps.length), g = D.temps.length ? { temps: D.temps, feels: near[0] ? near[0].feels : null, near } : null, top = src.find(s => s.temps.length), d0 = dayStart(T), d1 = d0 + 24 * H;
+    const near = D.gauges.filter(x => x.temps.length), g = D.temps.length ? { temps: D.temps, feels: near[0] ? near[0].feels : null, near } : null, top = mix(T, src), d0 = dayStart(T), d1 = d0 + 24 * H;
     const last = g ? g.temps[g.temps.length - 1] : null, live = last && T - last[0] < 3 * H;
     const cur = live ? last[1] : top ? C.tempAt(top.temps, T, H) : null;
     $('tNow').textContent = cur === null ? '–' : (Math.round(cur * 10) / 10) + '°C';
     $('tSub').textContent = live ? `${near.length > 1 ? `Worked out for your spot from ${near.length} weather stations around you` : `Measured at ${near[0].name}, ${dist(near[0].km)} away`}, at ${clock(last[0])}.` + (g.feels !== null ? ` Feels like ${deg(g.feels)} at ${near[0].name}.` : '') : top ? `Estimated by ${top.name}.` : '';
+    $('tMsg').textContent = cur === null && pending ? 'Loading…' : '';
     const past = (g ? g.temps : top ? top.temps : []).filter(x => x[0] >= d0 && x[0] <= T);
     const rest = top ? top.temps.filter(x => x[0] > T && x[0] <= d1) : [];
     const ext = (a, f) => a.length ? a.reduce((m, x) => f(x[1], m[1]) ? x : m) : null;
     const lo = ext(past, (a, b) => a < b), hi = ext(past, (a, b) => a > b), pk = ext(rest, (a, b) => a > b);
-    const cellOf = (n, x) => `<div><span class="small">${n}</span><b>${x ? deg(x[1]) : '–'}</b><span class="small">${x ? clock(x[0]) : ''}</span></div>`;
-    $('temps').innerHTML = cellOf('Low so far today', lo) + cellOf('High so far today', hi) + cellOf('Peak to come', pk);
+    const cellOf = (n, x) => `<div><span class="small">${n}</span><b>${x ? deg(x[1]) : '–'}</b></div>`;
+    $('temps').innerHTML = cellOf('Low today', lo) + cellOf('High today', hi) + cellOf('Still to come', pk);
+    $('tTimes').textContent = [lo && `Lowest so far today ${deg(lo[1])} at ${clock(lo[0])}`, hi && `highest ${deg(hi[1])} at ${clock(hi[0])}`, pk && `warmest still to come today ${deg(pk[1])} at ${clock(pk[0])}`].filter(Boolean).join(', ') + '.';
     charts(T, g && { temps: g.temps, rainAt: (a, b) => C.blend(D.gauges.map(x => ({ km: x.km, v: C.rainIn(x.rain, a, b) }))) }, top);
   }
 
@@ -383,21 +401,23 @@ job('Bureau forecast', bureau(p, T).then(add));
 
   const official = (s, T) => !s.days ? '' : s.days.filter(d => d.b > T).slice(0, 3).map((d, i) =>
     `<div>${d.a <= T ? 'Rest of today' : fmt(d.a, { weekday: 'long' })}: ${esc([d.range, d.pop === null ? '' : d.pop + '% chance of rain'].filter(Boolean).join(', '))}. ${esc(d.words)}</div>`).join('') +
-    (s.daily ? '<div>The Bureau gives one range for each day, so the numbers above use the middle of it, spread over the day.</div>' : '');
+    (s.daily ? '<div>The Bureau gives one range for each day, so the numbers above use the middle of it. The other sources decide which hours it falls in.</div>' : '');
+  const opened = new Set();
+  $('sources').addEventListener('toggle', e => { const k = e.target.dataset.id; if (k) e.target.open ? opened.add(k) : opened.delete(k); }, true);
   function ranks(T, src, est, fc, P, N) {
+    $('srcHead').textContent = N ? `Rain in the next ${hrs(N)}. Tap a source for more.` : 'Tap a source for more.';
     const c = D.checked, any = src.some(s => s.acc);
     $('rankNote').textContent = !src.length ? (pending ? 'Loading…' : 'No sources answered.')
       : any && !c ? 'No rain gauge answered, so this is a weaker check. The score out of 100 compares each source\'s forecast from a day earlier with the middle of what all the sources now say happened.'
-        : any ? `Score out of 100: each source's forecast from a day earlier against what the ${c.name} gauge (${dist(c.km)} away) then measured. Rain counts for 70, temperature for 30.`
-        : pending ? 'Checking accuracy…' : "There aren't enough gauge readings near here to check accuracy, so these are in no particular order.";
-    let n = 0;
+        : any ? `${!src[0].local ? (src.some(s => s.demoted) ? 'The local forecast has lost first place, because over at least 10 days of checks another source did clearly better. ' : '') : 'Your local forecast, from the Bureau, comes first. It only moves down if at least 10 days of checks show another source doing clearly better. '}Score out of 100: each source's forecast from a day earlier against what the ${c.name} gauge (${dist(c.km)} away) then measured. Rain counts for 70, temperature for 30.`
+        : pending ? 'Checking accuracy…' : "The app couldn't check accuracy this time, so apart from any local forecast these are in no particular order.";
     $('sources').innerHTML = src.map((s, i) => {
       const a = s.acc, t = C.tempAt(s.temps, T, 2 * H);
       const why = a ? `${a.wet ? `Right about wet or dry ${Math.round(a.hit * 100)}% of the time. Rain out by ${a.rainErr.toFixed(1)} mm per 3 hours` : 'No rain fell while it was being checked'}. Temperature out by ${a.tempErr.toFixed(1)}°. Checked over ${a.hours} hours.`
         : any ? 'Not scored yet. The app scores it from forecasts it saves each time you open it.' : '';
-      return `<div class="src"><div class="srcTop"><span class="n">${a ? ++n : '–'}</span><span class="nm">${esc(s.name)} <span class="small">${esc(s.note)}</span></span><span class="sc">${a ? a.score : ''}</span></div>
-        <div class="srcIn"><div class="vals"><div><span class="small">Last ${short(P)}</span><b>${est[i] === null ? '–' : C.mm(est[i]) + ' mm'}</b></div><div><span class="small">Next ${short(N)}</span><b>${fc[i] === null ? '–' : C.mm(fc[i]) + ' mm'}</b></div><div><span class="small">Now</span><b>${deg(t)}</b></div></div>
-        <div class="small">${official(s, T)}${why}</div></div></div>`;
+      return `<details class="src" data-id="${s.id}" ${opened.has(s.id) ? 'open' : ''}><summary class="srcTop"><span class="n">${i + 1}</span><span class="nm">${esc(s.name)}</span><span class="sc">${fc[i] === null ? '–' : C.mm(fc[i]) + ' mm'}</span></summary>
+        <div class="srcIn"><div class="small">${esc(s.note)}${a ? `. Score ${a.score}` : ''}</div><div class="vals"><div><span class="small">Last ${short(P)}</span><b>${est[i] === null ? '–' : C.mm(est[i]) + ' mm'}</b></div><div><span class="small">Next ${short(N)}</span><b>${fc[i] === null ? '–' : C.mm(fc[i]) + ' mm'}</b></div><div><span class="small">Now</span><b>${deg(t)}</b></div></div>
+        <div class="small">${official(s, T)}${why}</div></div></details>`;
     }).join('') + (D.failed && D.failed.length ? `<p class="small">Didn't answer: ${esc(D.failed.join(', '))}.</p>` : '');
   }
 
@@ -452,7 +472,13 @@ job('Bureau forecast', bureau(p, T).then(add));
     }).catch(() => { if (me === qn) showHits([], "Couldn't search. Check your internet connection."); }), 350);
   };
   $('hits').onclick = e => { const b = e.target.closest('[data-i]'), h = b && hits[b.dataset.i]; if (h) setPlace({ name: h.name, lat: h.lat, lon: h.lon }); };
-  window.onBack = () => { if ($('dayPage').classList.contains('open')) { closeDays(); return true; } if (!$('locPage').classList.contains('open')) return false; close(); return true; };
+  // Tapping a number opens the page about it
+  const infoOpen = () => [...document.querySelectorAll('.info.open')].pop();
+  document.addEventListener('click', e => {
+    const o = e.target.closest('[data-open]'), c = e.target.closest('[data-close]');
+    if (o) { const p = $(o.dataset.open); p.classList.add('open'); p.querySelector('.in').scrollTop = 0; } else if (c) c.closest('.page').classList.remove('open');
+  });
+  window.onBack = () => { const i = infoOpen(); if (i) { i.classList.remove('open'); return true; } if ($('dayPage').classList.contains('open')) { closeDays(); return true; } if (!$('locPage').classList.contains('open')) return false; close(); return true; };
 
   // ---- updates ----
   // Android 12 and later: a new version downloads by itself and installs when the app leaves the screen, once the person has
