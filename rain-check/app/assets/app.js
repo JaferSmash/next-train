@@ -23,7 +23,7 @@
 
   // ---- loading ----
   let D = null, run = 0, pending = 0;
-  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, far: null, temps: [], grid: {}, long: false, tz: null });
+  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, far: null, air: null, airMet: null, temps: [], grid: {}, long: false, tz: null });
   const same = (a, b) => a && b && C.km(a.lat, a.lon, b.lat, b.lon) < 0.25;
   const cell = p => p.lat.toFixed(1) + ',' + p.lon.toFixed(1);
 
@@ -51,7 +51,8 @@
       C.parseOpenMeteo(j, m).forEach(add);
     }));
     job('Past forecasts', om('https://previous-runs-api.open-meteo.com/v1/forecast', 'temperature_2m_previous_day1,precipitation_previous_day1', 14, (j, m) => Object.assign(N.prev, C.parsePrevious(j, m))));
-    job('MET Norway', fetchJson('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + p.lat.toFixed(3) + '&lon=' + p.lon.toFixed(3)).then(j => add(C.parseMetNo(j))));
+    job('MET Norway', fetchJson('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + p.lat.toFixed(3) + '&lon=' + p.lon.toFixed(3)).then(j => { add(C.parseMetNo(j)); N.airMet = C.parseMetAir(j, p.lat, p.lon); }));
+    job('Humidity and wind', fetchJson('https://api.open-meteo.com/v1/forecast?' + ll + '&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,shortwave_radiation&wind_speed_unit=ms&forecast_days=4&timeformat=unixtime&timezone=auto').then(j => { N.air = C.parseAir(j); }));
     job('World Weather Online', fetchJson('https://wttr.in/' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3) + '?format=j1').then(j => { N.wttr = j; }));
     const st = C.states(p.lat, p.lon);
     if (st.length) {
@@ -283,7 +284,7 @@
         (cs ? `<div class="small">Highest chance in any hour: ${Math.round(cs.c)}%${cs.x === s ? '' : ' (' + esc(cs.x.name) + ')'}</div>` : '');
     }
 
-    days(T, src); heat(T, src); ranks(T, src, est, fc, P, N);
+    days(T, src); heat(T, src); wash(T, src); ranks(T, src, est, fc, P, N);
   }
 
   // A model's rain between two times, used only to tell when in a day the measured rain fell
@@ -423,6 +424,27 @@
       svg('Temperature each hour', grid(lo, 100) + grid(hi, 16) + grid((lo + hi) / 2, 58) +
         `<path d="${path(i => i < ni)}" fill="none" stroke="var(--heat)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><path d="${path(i => i >= ni - 1)}" fill="none" stroke="var(--heat)" stroke-width="2" stroke-dasharray="4 4"/>`) + hint, r => deg(r.c));
     show('tempList', !cs.length ? '' : list('Temperature', r => deg(r.c)));
+  }
+
+  // ---- washing ----
+  const when = t => t === dayStart(dayStart(now()) + 36 * H) ? 'midnight tonight' : clock(t).replace(':00', '') + (dayStart(t) === dayStart(now()) ? '' : dayStart(t) === dayStart(dayStart(now()) + 36 * H) ? ' tomorrow' : ' on ' + fmt(t, { weekday: 'long' }));
+  const half = t => Math.ceil(t / (H / 2)) * H / 2; // drying times are estimates, so round up to the half hour
+  function wash(T, src) {
+    const g = D.gauges.find(x => x.air && T - x.air.t < 3 * H), last = C.spotRain(D.radar, D.gauges, 1, nineAm(T), D.grid, timing, null, D.far), wet = last && T - last.end < 1.5 * H && last.mm >= 0.2;
+    const air = [D.air, D.airMet].find(a => a && a.length), w = pending && !D.at ? null : C.washing(src, air, T, g ? g.air : null, wet);
+    $('washBig').textContent = w ? { yes: 'Yes', maybe: 'Maybe', no: 'No' }[w.state] : '–';
+    if (!w) { $('washMsg').textContent = pending ? 'Loading…' : 'No humidity or rain forecast right now.'; $('washSub').textContent = $('washMsg').textContent; return; }
+    const soon = w.could !== null && w.could - T < H, rain = w.could === null ? '' : w.likely === w.could ? 'rain is likely' : 'rain could start';
+    const off = w.could === null ? 'No rain expected in the next 2 days.' : soon ? '' : `Get it off by ${when(w.could)}, when ${rain}.`;
+    const dry = w.dry === null ? "It won't dry in the next 2 days." : `Dry by about ${when(half(w.dry))}`;
+    $('washMsg').textContent = w.state === 'yes' ? `${dry}. ${off}`
+      : (w.dry === null ? dry : `It needs until about ${when(half(w.dry))}` + (soon ? `, and ${rain} within the hour.` : w.state === 'maybe' && w.wet ? ', but it rained in the last hour.' : w.chance ? `, and the local forecast gives a ${w.chance}% chance of rain.` : '.')) + (off ? ' ' + off : '');
+    const ln = (a, b) => `<div class="ln"><span>${a}</span><b>${esc(b)}</b></div>`, n = w.now;
+    $('washSub').innerHTML = `<div>${esc($('washMsg').textContent)}</div><div class="lines">` +
+      ln('Everyday clothes dry by', w.dry === null ? 'Over 2 days' : when(half(w.dry))) + ln('Towels and jeans dry by', w.heavy === null ? 'Over 2 days' : when(half(w.heavy))) +
+      ln('Rain could start', w.could === null ? 'Not in 2 days' : soon ? 'Within the hour' : when(w.could)) + ln('Rain likely', w.likely === null ? 'Not in 2 days' : w.likely - T < H ? 'Within the hour' : when(w.likely)) +
+      ln('Humidity now', Math.round(n[2]) + '%') + ln('Temperature now', deg(n[1])) + ln('Wind now', Math.round(n[3] * 3.6) + ' km/h') + '</div>' +
+      `<p class="small">Drying time is an estimate from humidity, temperature, wind and sun over the coming hours, for spun washing spaced out on an outdoor line. Shade, a sheltered yard or a crowded line will take longer. "Rain could start" is when at least a quarter of the hourly sources have rain. "Likely" is when half do, or a quarter on a day the Bureau gives at least a 50% chance.</p>`;
   }
 
   const official = (s, T) => !s.days ? '' : s.days.filter(d => d.b > T).slice(0, 3).map((d, i) =>

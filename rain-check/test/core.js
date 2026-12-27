@@ -73,4 +73,20 @@ const file = Z('ncols 886\nnrows 691\nxllcenter 112.0000\nyllcenter -44.5000\nce
 near(C.gridRain(file, -10.1, 113), 4); near(C.gridRain(file, -10.125, 113), 4.5); assert.equal(C.gridRain(file, 5, 113), null); assert.equal(C.gridRain(file, -20, 113), null);
 // temperature carried from a gauge to a spot the model says is 2 degrees cooler
 const flat = v => [[0, v], [10 * H, v]]; near(C.spotTemps([{ km: 5, temps: [[H, 25]] }], [flat(20), flat(22)])[0][1], 23);
+// washing: published drying times, then rain before and after it's dry
+{ const hrs = (c, rh, wind, sun, kg) => kg / C.drying([0, c, rh, wind, sun]);
+  assert(hrs(28, 45, 4, 800, 0.7) > 0.8 && hrs(28, 45, 4, 800, 0.7) < 2); assert(hrs(28, 45, 4, 800, 1.5) < 3.5); assert(hrs(12, 65, 3, 300, 1.5) > 6); assert(hrs(23, 98, 1, 0, 0.7) > 48);
+  assert(C.sunHeight(Date.UTC(2026, 11, 27, 1, 50), -27.47, 153.03) > 0.99); assert(C.sunHeight(Date.UTC(2026, 11, 27, 13, 50), -27.47, 153.03) < 0);
+  const t0 = Date.UTC(2026, 11, 27, 0), air = Array.from({ length: 73 }, (_, i) => [t0 + i * H, 28, 50, 4, 700]), src = (h, x) => Object.assign({ rain: Array.from({ length: 72 }, (_, i) => ({ a: t0 + i * H, b: t0 + (i + 1) * H, mm: i === h ? 2 : 0 })) }, x);
+  const go = (list, wet, seen) => C.washing(list, air, t0, seen, wet), none = [src(-1), src(-1), src(-1)];
+  let w = go(none); assert.equal(w.state, 'yes'); assert(w.dry > t0 + H && w.dry < t0 + 2.5 * H && w.heavy > w.dry); assert.equal(w.could, null);
+  w = go([src(8), src(8), src(-1)]); assert.equal(w.state, 'yes'); assert.equal(w.could, t0 + 8 * H); assert.equal(w.likely, t0 + 8 * H);
+  w = go([src(1), src(1), src(6)]); assert.equal(w.state, 'no'); assert.equal(w.could, t0 + H);
+  w = go([src(1), src(9), src(9)]); assert.equal(w.state, 'maybe'); assert.equal(w.likely, t0 + 9 * H);
+  const bom = pop => ({ daily: true, rain: [], days: [{ a: t0, b: t0 + 24 * H, pop }] });
+  assert.equal(go([bom(60)].concat(none)).state, 'maybe'); assert.equal(go([bom(60)].concat(none)).chance, 60); assert.equal(go([bom(20)].concat(none)).state, 'yes');
+  assert.equal(go([bom(60), src(1), src(9), src(9)]).state, 'no'); assert.equal(go(none, true).state, 'maybe'); assert.equal(go([]), null); assert.equal(C.washing(none, [], t0), null);
+  assert(go(none, false, { t: t0 - H / 2, c: 24, rh: 95, wind: 1 }).dry > go(none).dry, 'a humid station reading slows it');
+  const damp = air.map(x => [x[0], 20, 99, 0, 0]); w = C.washing(none, damp, t0); assert.equal(w.state, 'no'); assert.equal(w.dry, null);
+  assert.equal(C.parseMetAir({ properties: { timeseries: [{ time: '2026-12-27T02:00:00Z', data: { instant: { details: { air_temperature: 28, relative_humidity: 60, wind_speed: 4, cloud_area_fraction: 100 } } } }] } }, -27.47, 153.03)[0][4] < 300, true); }
 console.log('all passed');

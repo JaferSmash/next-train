@@ -64,7 +64,7 @@
   // The Bureau gives a running total that restarts after 9 am local time. Turn it into rain between readings.
   function parseGauge(json) {
     const rows = ((json.observations || {}).data || []).map(r => ({
-      t: stamp(r.aifstime_utc), local: stamp(r.aifstime_local || r.local_date_time_full), c: num(r.rain_trace), temp: num(r.air_temp), feels: num(r.apparent_t)
+      t: stamp(r.aifstime_utc), local: stamp(r.aifstime_local || r.local_date_time_full), c: num(r.rain_trace), temp: num(r.air_temp), feels: num(r.apparent_t), rh: num(r.rel_hum), wind: num(r.wind_spd_kmh)
     })).sort((x, y) => x.t - y.t);
     const day = r => Math.floor((r.local - 9 * H - 1) / (24 * H)); // the 9:00 reading closes the previous rain day
     const rain = []; let p = null;
@@ -78,7 +78,8 @@
     }
     const temps = rows.filter(r => r.temp !== null).map(r => [r.t, r.temp]);
     const last = rows.filter(r => r.temp !== null).pop();
-    return { rain, temps, feels: last ? last.feels : null, last: rows.length ? rows[rows.length - 1].t : 0, lastRain: p ? p.t : 0 };
+    const air = rows.filter(r => r.temp !== null && r.rh !== null).pop();
+    return { rain, temps, air: air ? { t: air.t, c: air.temp, rh: air.rh, wind: air.wind === null ? null : air.wind / 3.6 } : null, feels: last ? last.feels : null, last: rows.length ? rows[rows.length - 1].t : 0, lastRain: p ? p.t : 0 };
   }
 
   // ---- forecast sources; each becomes {id,name,note,rain,temps,chance:[[hourEnd,%]]} ----
@@ -413,9 +414,75 @@
     const v = src.chance.filter(c => c[0] > from && c[0] - H < to).map(c => c[1]);
     return v.length ? Math.max(...v) : null;
   }
+  // ---- will the washing dry ----
+  // Hours of air: [time, °C, humidity %, wind m/s at 10 m, sun W/m²]
+  function parseAir(json) {
+    const h = json.hourly || {}, at = (k, i) => num((h[k] || [])[i]);
+    return (h.time || []).map((t, i) => [t * 1000, at('temperature_2m', i), at('relative_humidity_2m', i), at('wind_speed_10m', i), at('shortwave_radiation', i)]).filter(x => !x.includes(null));
+  }
+  // Sine of the sun's height above the horizon
+  function sunHeight(t, lat, lon) {
+    const q = Math.PI / 180, day = (t - Date.UTC(new Date(t).getUTCFullYear(), 0, 1)) / (24 * H), dec = -23.44 * q * Math.cos(2 * Math.PI * (day + 10) / 365.25), turn = ((t / H) % 24 - 12) * 15 * q + lon * q;
+    return Math.sin(lat * q) * Math.sin(dec) + Math.cos(lat * q) * Math.cos(dec) * Math.cos(turn);
+  }
+  // The same from MET Norway, which gives cloud instead of sun
+  function parseMetAir(json, lat, lon) {
+    return (((json.properties || {}).timeseries) || []).map(x => {
+      const d = (((x.data || {}).instant || {}).details) || {}, t = Date.parse(x.time), cloud = num(d.cloud_area_fraction);
+      return [t, num(d.air_temperature), num(d.relative_humidity), num(d.wind_speed), Math.max(0, 990 * sunHeight(t, lat, lon) - 30) * (1 - 0.75 * Math.pow((cloud === null ? 50 : cloud) / 100, 3.4))];
+    }).filter(x => !x.includes(null));
+  }
+  // Air at a time. seen is the nearest station's latest reading: the forecast is shifted to match it, fading out over 6 hours.
+  function airAt(air, t, seen) {
+    const raw = u => { for (let i = 1; i < air.length; i++) if (air[i][0] >= u && air[i - 1][0] <= u) { const f = (u - air[i - 1][0]) / (air[i][0] - air[i - 1][0]); return air[i].map((v, k) => air[i - 1][k] + f * (v - air[i - 1][k])); } return null; };
+    const x = raw(t); if (!x) return null;
+    const y = seen && t - seen.t < 6 * H ? raw(Math.max(seen.t, air[0][0])) : null, w = y ? Math.min(1, 1 - (t - seen.t) / (6 * H)) : 0;
+    if (y) { x[1] += w * (seen.c - y[1]); x[2] += w * (seen.rh - y[2]); if (seen.wind !== null) x[3] += w * (seen.wind - y[3]); }
+    x[2] = Math.min(100, Math.max(1, x[2])); x[3] = Math.max(0, x[3]); return x;
+  }
+  // Water leaving each square metre of cloth, kg an hour: the Penman equation for a wet sheet with air on both sides. It
+  // assumes the line gets half the open wind and the cloth takes in 30% of the sun.
+  function drying([, c, rh, wind, sun]) {
+    const sat = 610.8 * Math.exp(17.27 * c / (c + 237.3)), slope = 4098 * sat / (c + 237.3) ** 2, air = 2 * (5.7 + 3.8 * Math.min(5, wind / 2));
+    return (slope * 0.3 * sun + air * sat * (1 - rh / 100)) / (slope + 66) * 3600 / 2.45e6;
+  }
+  // Water to lose per square metre, kg. Chosen so drying times match published ones: a load of clothes takes 1 to 2 hours on
+  // a sunny summer day, and towels and jeans take 2 to 3 hours then and most of the day in winter.
+  const CLOTHES = 0.7, HEAVY = 1.5;
+  function dryAt(air, from, water, seen, until) {
+    const step = H / 6;
+    for (let t = from; t < until; t += step) { const x = airAt(air, t + step / 2, seen); if (!x) return null; water -= drying(x) * step / H; if (water <= 0) return t + step; }
+    return null;
+  }
+  // When rain could start and when it's likely, from how many sources have had 0.3 mm fall by each hour. Rain is possible once a
+  // quarter of them do. It's likely once half do, or a quarter on a day the Bureau gives at least a 50% chance.
+  function rainRisk(sources, from, until) {
+    const use = sources.filter(s => !s.daily && s.rain.length), days = sources.filter(s => s.days).flatMap(s => s.days); let could = null, likely = null;
+    const pop = t => { const d = days.find(x => x.a <= t && x.b > t); return d ? d.pop : null; }, sum = new Map();
+    let any = false;
+    for (let a = from, b; a < until; a = b) {
+      b = (Math.floor(a / H) + 1) * H; let n = 0, wet = 0;
+      for (const s of use) { const v = rainIn(s.rain, a, b); if (v === null) continue; n++; sum.set(s, (sum.get(s) || 0) + v); if (sum.get(s) >= 0.3) wet++; }
+      if (!n) continue; any = true;
+      if (could === null && wet / n >= 0.25) could = a;
+      if (likely === null && (wet / n >= 0.5 || wet / n >= 0.25 && pop(a) >= 50)) likely = a;
+    }
+    return any ? { could, likely, days } : null;
+  }
+  // wet says it rained in the last hour
+  function washing(sources, air, from, seen, wet) {
+    const until = from + 48 * H, r = rainRisk(sources, from, until); if (!r || !air || !airAt(air, from + H / 12, seen)) return null;
+    const dry = dryAt(air, from, CLOTHES, seen, until), heavy = dryAt(air, from, HEAVY, seen, until), before = t => dry !== null && (t === null || dry <= t);
+    let state = before(r.could) ? 'yes' : before(r.likely) ? 'maybe' : 'no', chance = null;
+    if (state === 'yes') { // the hourly sources see no rain in time, but the Bureau or the sky may disagree
+      for (const d of r.days) if (d.a < dry && d.b > from && d.pop >= 50) chance = Math.max(chance, d.pop);
+      if (chance || wet) state = 'maybe';
+    }
+    return { state, dry, heavy, could: r.could, likely: r.likely, chance, wet: !!wet, now: airAt(air, from, seen) || airAt(air, from + H / 12, seen) };
+  }
   const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
 
   g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, radarsFar, pixel, readBin, readRate, meanRate, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
-    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, mm };
+    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, parseAir, parseMetAir, sunHeight, drying, dryAt, rainRisk, washing, mm };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
