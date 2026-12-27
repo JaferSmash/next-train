@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surf Watch</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#191919;--mute:#5c6468;--line:#dfe5e6;--card:#f1f6f6;--sea:#257de0;--btn:#005f73;--link:#005f73;--warn:#ffe3b0;--warnInk:#5a3500;--bad:#ffd0c8;--badInk:#7a1708}
+@media(prefers-color-scheme:dark){:root{--bg:#101415;--ink:#eef1f1;--mute:#a3adb0;--line:#2c3538;--card:#1a2123;--sea:#338ced;--btn:#0a7d91;--link:#6cc6d3;--warn:#5b3d08;--warnInk:#ffe2ad;--bad:#6b2115;--badInk:#ffd9d2}}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0 auto;max-width:640px;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,"Roboto",sans-serif;padding-bottom:40px}
+button,input{font:inherit;color:inherit}
+button{font-size:15px;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--card);min-height:44px;padding:0 14px}
+button.primary{background:var(--btn);border-color:var(--btn);color:#fff}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--sea);outline-offset:2px}
+.small{font-size:14px;color:var(--mute)}
+header{display:flex;align-items:center;gap:8px;padding:12px 16px 4px}
+#place{flex:1;text-align:left;background:none;border:0;padding:4px 0;font-weight:400;line-height:1.25}
+#place b{display:block;font-size:20px;overflow-wrap:anywhere}
+#msg,#upd,#alert{margin:8px 16px;padding:10px 14px;border-radius:10px;background:var(--card)}
+#alert{background:var(--bad);color:var(--badInk);font-weight:600}
+#upd{display:flex;align-items:center;gap:10px}#upd span{flex:1}
+#range{display:flex;align-items:center;gap:10px;padding:4px 16px 12px}#range div{flex:1}#range b{font-size:17px}
+#range button{width:52px;font-size:24px;padding:0}
+#sum{padding:14px 16px;background:var(--btn);color:#fff}
+#sum h1{font-size:26px;line-height:1.15;margin:0 0 6px;letter-spacing:-.3px}#sum p{margin:3px 0}
+#when{padding:12px 16px 4px}#when .top{margin:0;align-items:center;min-height:44px}#when b{font-size:17px}
+#when input{width:100%;height:44px;margin:0;accent-color:var(--btn)}
+.seg{display:flex;gap:8px;padding:4px 16px 10px}.seg button{flex:1;padding:6px 4px}.seg button.on{background:var(--btn);border-color:var(--btn);color:#fff}
+.beach{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);border-radius:0;padding:12px 12px 14px;font-weight:400;font-size:14px;line-height:1.3}
+.beach .nm{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px}.beach .nm b{font-size:18px}.beach .nm>span:last-child{text-align:right;max-width:45%;flex-shrink:0}
+.cells{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.cell{padding:6px 4px;border-radius:8px;background:var(--card);overflow-wrap:break-word}
+.cell i{display:block;font-style:normal;font-size:12px;color:var(--mute);white-space:nowrap;letter-spacing:-.3px}.cell b{display:block;font-size:15px;white-space:nowrap;letter-spacing:-.4px}
+.cell span{display:block;font-size:12px;line-height:1.25}
+.cell.warn{background:var(--warn);color:var(--warnInk)}.cell.bad{background:var(--bad);color:var(--badInk)}.cell.warn i,.cell.bad i{color:inherit}
+.arr{display:inline-block;width:14px;height:14px;vertical-align:-1px}
+#bCells{margin:0 -8px;font-size:14px}.pad{padding:0 16px}.wide{width:100%}.gap{margin-top:12px}
+.page{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5}
+.page.open{display:flex}
+.page .in{width:100%;max-width:640px;margin:0 auto;padding:14px 16px 40px;overflow:auto;flex:1}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}.top h2{margin:0;font-size:24px;line-height:1.2}
+.page h3{font-size:18px;margin:24px 0 2px}.page .seg{padding:14px 0 0}
+.page input[type=text]{width:100%;min-height:48px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+#useGps{margin-bottom:12px}
+.hit{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0;font-weight:400}.hit b{display:block}
+.chart svg{display:block;width:100%;height:auto;touch-action:pan-y}
+.chart text{fill:var(--mute);font-size:12px}.chart text.v{fill:var(--ink);font-weight:600}
+.read{min-height:22px}
+.scroll{overflow-x:auto}
+summary{min-height:44px;padding:12px 0;font-weight:600;cursor:pointer}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:14px}
+th,td{text-align:left;padding:7px 8px 7px 0;border-top:1px solid var(--line);white-space:nowrap}th{font-size:13px;color:var(--mute)}
+ul{padding-left:20px;margin:8px 0}li{margin:6px 0}a{color:var(--link)}
+</style>
+</head>
+<body>
+<header>
+  <button id="place" aria-label="Change where you're leaving from"><b id="pName"></b><span class="small" id="pSub"></span></button>
+  <button id="refresh">Refresh</button>
+</header>
+<div id="range"><div>Beaches within <b id="hrs"></b> drive</div><button data-r="-1" aria-label="Shorter drive">−</button><button data-r="1" aria-label="Longer drive">+</button></div>
+<div id="upd" hidden><span id="updTxt"></span><button class="primary" id="updGo">Update</button></div>
+<div id="msg" role="status" hidden></div>
+<div id="alert" hidden></div>
+<main id="main" hidden>
+  <section id="sum"></section>
+  <section id="when"><div class="top"><b id="whenTxt"></b><span class="small" id="hint">Slide to look ahead</span><button id="nowBtn">Now</button></div><input type="range" id="slide" min="0" max="48" step="1" aria-label="Hours from now"></section>
+  <div class="seg" id="sort"><button data-s="near">Closest</button><button data-s="wind">Least wind</button><button data-s="surf">Best surf</button></div>
+  <div id="list"></div>
+  <div class="pad gap"><button class="wide" data-open="infoPage">What the words mean, and where this comes from</button></div>
+</main>
+<div id="beachPage" class="page"><div class="in">
+  <div class="top"><div><h2 id="bName"></h2><div class="small" id="bSub"></div></div><button data-close>Back</button></div>
+  <div id="bCells"></div>
+  <button class="primary wide gap" id="go">Directions</button>
+  <div class="seg" id="days"></div>
+  <h3>Tide</h3><div id="tideTxt" class="small"></div><div class="chart" id="cTide"></div>
+  <h3>Wind</h3><div id="windTxt" class="small"></div><div class="chart" id="cWind"></div>
+  <h3>Surf</h3><div id="surfTxt" class="small"></div><div class="chart" id="cSurf"></div>
+  <h3>UV</h3><div id="uvTxt"></div>
+  <details><summary>Hour by hour</summary><div class="scroll"><table id="hours"></table></div></details>
+  <h3>The Bureau's forecast for these waters</h3><div id="coast"></div>
+</div></div>
+<div id="locPage" class="page"><div class="in">
+  <div class="top"><h2>Leaving from</h2><button data-close>Done</button></div>
+  <button class="primary wide" id="useGps">Use where I am now</button>
+  <input type="text" id="q" placeholder="Search for a suburb or town" autocomplete="off" aria-label="Search for a suburb or town">
+  <div id="hits"></div>
+</div></div>
+<div id="infoPage" class="page"><div class="in">
+  <div class="top"><h2>What the words mean</h2><button data-close>Back</button></div>
+  <h3>Wind</h3>
+  <p>Calm is under 10 km/h, light under 18, breezy under 25, windy from 25 and very windy from 38. The arrow points the way the wind is blowing.</p>
+  <h3>Surf</h3>
+  <p>The range is a guess at breaking wave height at that beach. It starts with the swell offshore, then allows for the way the beach faces and the headlands that shelter it. It can't see sandbanks, so treat it as a guide and look before you go in.</p>
+  <p>Clean waves have light wind or wind blowing out to sea. Bumpy, choppy and messy mean more wind blowing onto the beach. "Best surf" ranks by size and how clean it is, up to about 2 metres.</p>
+  <h3>Swell</h3><p>Height offshore, the seconds between waves, and where it comes from. More seconds means more push.</p>
+  <h3>Tide</h3><p>Height above the lowest tides, like the Bureau's tide tables. Tides use the nearest suitable Bureau tide place, which is named on each beach's page.</p>
+  <h3>UV</h3><p>The Bureau's top UV for the day, spread across it by the height of the sun. It's for a clear sky, so cloud can lower it. Days the Bureau hasn't forecast yet are worked out from the sun alone.</p>
+  <h3>Before you swim</h3>
+  <p>This app doesn't know about rips, closures, stingers or patrols. Check <a href="#" data-url="https://beachsafe.org.au/">BeachSafe</a> and swim between the flags.</p>
+  <h3>Where it comes from</h3>
+  <ul class="small">
+    <li>Tides, wind readings, UV, coastal forecast and warnings: Bureau of Meteorology.</li>
+    <li>Wave readings: Queensland Government wave buoys (CC BY 4.0). <span id="buoyTxt"></span></li>
+    <li>Wave and wind forecast: <a href="#" data-url="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), using Météo-France's wave model. Wind falls back to MET Norway.</li>
+    <li>Drive times: <a href="#" data-url="https://project-osrm.org/">OSRM</a>, using map data © <a href="#" data-url="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. No live traffic. <a href="#" data-url="https://www.openstreetmap.org/fixthemap">Fix the map</a>. <span id="driveTxt"></span></li>
+  </ul>
+  <p class="small">The app covers beaches from Agnes Water to Sawtell. It isn't connected with any of these services.</p>
+</div></div>
+<script src="core.js"></script>
+<script src="beaches.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
