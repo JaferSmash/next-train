@@ -2,7 +2,7 @@
 
 A small, ad-free Android weather app: how much it rained, how much it will rain, and how hot it is, where you're standing.
 
-**Download:** [RainCheck.apk](https://github.com/JaferSmash/next-train/raw/main/rain-check/RainCheck.apk). Open the link on an Android phone and allow the install. After that, the app offers updates itself.
+**Download:** [RainCheck.apk](https://github.com/JaferSmash/next-train/raw/main/rain-check/RainCheck.apk). Open the link on an Android phone and allow the install. After that, the app updates itself: on Android 12 and later, new versions download when you open it and install when you leave it, once you've allowed that.
 
 ## What it does
 - Rain in the last 1 hour, 24 hours or any time up to 30 days at your exact spot, from Bureau of Meteorology rain radar (squares of about 500 m) and the gauges around you.

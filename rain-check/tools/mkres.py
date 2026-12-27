@@ -28,6 +28,7 @@ tree = ('manifest', [(0,'package',STR,PKG),(1,'versionCode',INT,int(os.environ.g
   ('uses-permission', [(1,'name',STR,'android.permission.ACCESS_FINE_LOCATION')], []),
   ('uses-permission', [(1,'name',STR,'android.permission.ACCESS_COARSE_LOCATION')], []),
   ('uses-permission', [(1,'name',STR,'android.permission.REQUEST_INSTALL_PACKAGES')], []),
+  ('uses-permission', [(1,'name',STR,'android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION')], []),
   ('application', [(1,'label',STR,'Rain Check'),(1,'icon',REF,0x7f010000),(1,'roundIcon',REF,0x7f010000)], [
     ('activity', [(1,'name',STR,PKG+'.MainActivity'),(1,'exported',BOOL,1),(1,'configChanges',HEX,0x4a0|0x100|0x200|0x800),(1,'label',STR,'Rain Check')], [
       ('intent-filter', [], [

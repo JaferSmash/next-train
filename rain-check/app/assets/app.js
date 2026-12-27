@@ -200,7 +200,7 @@
     const inp = box.querySelector('input');
     const set = n => { if (!(n >= 0)) return; S[which + 'C'] = Math.min(max, Math.round(n)); save(); draw(); reach(); };
     box.onclick = e => { const d = e.target.dataset.d; if (d !== undefined) { set(+d ? S[which + 'C'] + +d : 0); inp.value = S[which + 'C']; } };
-    inp.oninput = () => set(+inp.value);
+    inp.oninput = () => { if (+inp.value > max) inp.value = max; if (inp.value !== '') set(+inp.value); };
     inp.onchange = () => { inp.value = S[which + 'C']; };
   }
 
@@ -372,19 +372,31 @@
   window.onBack = () => { if (!$('locPage').classList.contains('open')) return false; close(); return true; };
 
   // ---- updates ----
-  let upd = null;
-  window.onUpdateInfo = t => { try { const u = JSON.parse(t); if (u.versionCode > window.Native.versionCode()) { upd = u; $('updTxt').textContent = 'Version ' + u.versionName + ' is ready. ' + (u.notes || ''); $('upd').hidden = false; } } catch (e) { } };
+  // Android 12 and later: a new version downloads by itself and installs when the app leaves the screen, once the person has
+  // allowed installs. Otherwise there's an Update button.
+  const NV = window.Native; let upd = null, act = null;
+  const banner = (t, b, f) => { $('updTxt').textContent = t; $('updGo').textContent = b || ''; $('updGo').hidden = !b; act = f; $('upd').hidden = !t; };
+  function updates() {
+    if (!NV) return;
+    if (NV.canInstallQuietly() && !NV.canInstall()) return banner('Allow Rain Check to install its own updates. You only need to do this once.', 'Allow', () => NV.allowInstalls());
+    if (!upd) return banner('');
+    const v = 'Version ' + upd.versionName;
+    if (NV.canInstallQuietly() && NV.refused() !== upd.versionCode) { NV.prepareUpdate(upd.file, upd.versionCode); return banner(v + ' will install when you leave the app. ' + (upd.notes || '')); }
+    banner(v + ' is ready. ' + (upd.notes || ''), 'Update', () => NV.installUpdate(upd.file));
+  }
+  window.onUpdateInfo = t => { try { const u = JSON.parse(t); if (u.versionCode > NV.versionCode()) { upd = u; updates(); } } catch (e) { } };
   window.onUpdateProgress = t => { $('updTxt').textContent = t; };
-  $('updGo').onclick = () => upd && window.Native.installUpdate(upd.file);
+  $('updGo').onclick = () => act && act();
 
   // ---- start, and refresh when reopened after 10 minutes ----
   const last = get('last', null); if (last && S.place && same(last.place, S.place)) D = Object.assign(empty(last.place), last);
-  let started = 0;
+  let started = 0, checked = 0;
+  const check = () => { if (!NV) return; updates(); if (now() - checked > 10 * 60e3) { checked = now(); NV.checkUpdate(); } };
   function start() {
     started = now();
     if (!S.place) return; if (S.place.gps && window.Native) { load(); gps(); } else load();
   }
-  window.onShow = () => { if (now() - started > 10 * 60e3) start(); else draw(); };
+  window.onShow = () => { check(); if (now() - started > 10 * 60e3) start(); else draw(); };
   draw(); start(); if (!S.place) open();
-  if (window.Native) window.Native.checkUpdate();
+  check();
 })();

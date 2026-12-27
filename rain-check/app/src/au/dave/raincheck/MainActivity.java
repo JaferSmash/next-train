@@ -171,6 +171,17 @@ public class MainActivity extends Activity {
             }).start();
         }
         @JavascriptInterface public int versionCode() { return VERSION_CODE; }
+        // Whether Android lets this app install its own updates, and whether it can do that without asking each time
+        @JavascriptInterface public boolean canInstall() { return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls(); }
+        @JavascriptInterface public boolean canInstallQuietly() { return Build.VERSION.SDK_INT >= 31; }
+        // The version whose quiet install Android refused, so the app can offer the button instead
+        @JavascriptInterface public int refused() { return getSharedPreferences("updates", 0).getInt("refused", 0); }
+        @JavascriptInterface public void allowInstalls() {
+            ui.post(() -> {
+                try { startActivity(new Intent("android.settings.MANAGE_UNKNOWN_APP_SOURCES", Uri.parse("package:" + getPackageName()))); }
+                catch (Exception e) { }
+            });
+        }
         @JavascriptInterface public void checkUpdate() {
             if (UPDATE_BASE.startsWith("__")) return;
             new Thread(() -> {
@@ -180,34 +191,66 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { }
             }).start();
         }
+        // Quiet update: download now, install when the app leaves the screen, because installing closes it.
+        @JavascriptInterface public void prepareUpdate(String file, int version) {
+            synchronized (MainActivity.this) { if (preparing || ready != 0) return; preparing = true; }
+            new Thread(() -> {
+                int sid = 0;
+                try { sid = stage(file, true); } catch (Exception e) { }
+                final int s = sid;
+                ui.post(() -> { preparing = false; ready = s; readyVersion = version; if (s != 0 && !visible) installReady(); });
+            }).start();
+        }
         @JavascriptInterface public void installUpdate(String file) {
-            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            if (!canInstall()) {
                 js("onUpdateProgress('Allow Rain Check to install updates, then come back and tap Update again.')");
-                ui.post(() -> {
-                    try { startActivity(new Intent("android.settings.MANAGE_UNKNOWN_APP_SOURCES", Uri.parse("package:" + getPackageName()))); }
-                    catch (Exception e) { }
-                });
+                allowInstalls();
                 return;
             }
             new Thread(() -> {
                 try {
                     js("onUpdateProgress('Downloading update…')");
-                    byte[] apk = get(UPDATE_BASE + file + "?t=" + System.currentTimeMillis());
-                    PackageInstaller pi = getPackageManager().getPackageInstaller();
-                    PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-                    sp.setAppPackageName(getPackageName());
-                    int sid = pi.createSession(sp);
-                    PackageInstaller.Session ses = pi.openSession(sid);
-                    OutputStream out = ses.openWrite("update.apk", 0, apk.length);
-                    out.write(apk); ses.fsync(out); out.close();
-                    int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? 0x02000000 /* FLAG_MUTABLE */ : 0);
-                    ses.commit(PendingIntent.getBroadcast(MainActivity.this, sid, new Intent(MainActivity.this, InstallReceiver.class), fl).getIntentSender());
-                    ses.close();
+                    commit(stage(file, false), 0);
                     js("onUpdateProgress('Tap Update on the next screen to finish.')");
                 } catch (Exception e) {
                     js("onUpdateProgress(" + JSONObject.quote("Update failed: " + e.getMessage()) + ")");
                 }
             }).start();
+        }
+    }
+
+    boolean preparing = false, visible = false;
+    int ready = 0, readyVersion = 0;
+
+    @Override protected void onStart() { super.onStart(); visible = true; }
+    @Override protected void onStop() { super.onStop(); visible = false; installReady(); }
+
+    void installReady() {
+        if (ready == 0) return;
+        int s = ready; ready = 0;
+        try { commit(s, readyVersion); } catch (Exception e) { InstallReceiver.refuse(this, readyVersion); }
+    }
+
+    // Downloads the new version into an install session and returns the session's number
+    int stage(String file, boolean quiet) throws Exception {
+        byte[] apk = get(UPDATE_BASE + file + "?t=" + System.currentTimeMillis());
+        PackageInstaller pi = getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        sp.setAppPackageName(getPackageName());
+        if (quiet && Build.VERSION.SDK_INT >= 31) sp.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        int sid = pi.createSession(sp);
+        try (PackageInstaller.Session ses = pi.openSession(sid)) {
+            try (OutputStream out = ses.openWrite("update.apk", 0, apk.length)) { out.write(apk); ses.fsync(out); }
+        } catch (Exception e) { pi.abandonSession(sid); throw e; }
+        return sid;
+    }
+
+    // quietVersion is 0 when the person tapped Update and expects Android's own question
+    void commit(int sid, int quietVersion) throws Exception {
+        int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? 0x02000000 /* FLAG_MUTABLE */ : 0);
+        Intent i = new Intent(this, InstallReceiver.class).putExtra("quietVersion", quietVersion);
+        try (PackageInstaller.Session ses = getPackageManager().getPackageInstaller().openSession(sid)) {
+            ses.commit(PendingIntent.getBroadcast(this, sid, i, fl).getIntentSender());
         }
     }
 }
