@@ -1,0 +1,58 @@
+// Drives the real screens with made-up weather in the services' formats. Run: node test/ui.js <folder for screenshots>
+const { chromium } = require('playwright'), path = require('path'), assert = require('assert'), H = 3600e3;
+const out = process.argv[2] || '.', NOW = Date.UTC(2026, 11, 27, 7, 40), off = 10 * H;
+const truth = t => { const h = new Date(t + off).getUTCHours(), d = Math.floor((t + off) / (24 * H)); return [h >= 14 && h <= 17 && d % 2 === 0 ? [2, 8.4, 3, .6][h - 14] : 0, 24 + 6 * Math.sin((h - 9) / 24 * 2 * Math.PI)]; };
+const bias = { ecmwf_ifs025: [1, .5], ukmo_seamless: [.8, 1], gfs_seamless: [2, 2], icon_seamless: [.5, 1.2], jma_seamless: [.2, 2.5], gem_seamless: [1.6, 1.5], meteofrance_seamless: [1.2, .8], cma_grapes_global: [0, 3] };
+const f2 = n => String(n).padStart(2, '0'), st = t => { const d = new Date(t); return d.getUTCFullYear() + f2(d.getUTCMonth() + 1) + f2(d.getUTCDate()) + f2(d.getUTCHours()) + f2(d.getUTCMinutes()) + '00'; };
+let mode = 'ok';
+function answer(u) {
+  if (mode === 'down') throw new Error('offline');
+  if (mode === 'nogauge' && u.host.includes('bom.gov')) throw new Error('HTTP 403');
+  const q = u.searchParams;
+  if (u.host.includes('open-meteo') && u.pathname.endsWith('/forecast')) {
+    const m = q.get('models').split(','); if (mode === 'badmodel' && m.length > 1) throw new Error('HTTP 400');
+    if (mode === 'badmodel' && m[0] === 'cma_grapes_global') throw new Error('HTTP 400');
+    const prev = u.host.startsWith('previous'), T = [], h = {}, x = prev ? '_previous_day1' : '';
+    for (let t = Math.floor(NOW / H) * H - q.get('past_days') * 24 * H; t < NOW + 7 * 24 * H; t += H) T.push(t); h.time = T.map(t => t / 1000);
+    for (const id of m) { const s = m.length > 1 ? '_' + id : '', b = bias[id]; h['precipitation' + x + s] = T.map(t => +(truth(t - H)[0] * b[0]).toFixed(1)); h['temperature_2m' + x + s] = T.map(t => truth(t)[1] + b[1]); if (!prev) h['precipitation_probability' + s] = T.map(t => id === 'gfs_seamless' ? (truth(t - H)[0] ? 70 : 10) : null); }
+    return { timezone: 'Australia/Brisbane', utc_offset_seconds: 36000, hourly: h };
+  }
+  if (u.host.startsWith('geocoding')) return { results: [{ name: 'Brisbane', latitude: -27.47, longitude: 153.03, country_code: 'AU', country: 'Australia', admin1: 'Queensland' }] };
+  if (u.pathname.endsWith('60920.xml')) return '<product>' + [['94590', 'Redcliffe', -27.22, 153.09], ['94576', 'Brisbane', -27.48, 153.04], ['95566', 'Beerburrum', -26.96, 152.96]].map(s => `<station wmo-id="${s[0]}" lat="${s[2]}" lon="${s[3]}" description="${s[1]}"><period><level><element type="rainfall" units="mm">0</element></level></period></station>`).join('') + '</product>';
+  if (u.pathname.includes('60910.')) { const d = []; for (let t = NOW - 10 * 60e3 - 72 * H; t <= NOW - 10 * 60e3; t += H / 2) { const l = t + off, s = Math.floor((l - 9 * H - 1) / (24 * H)) * 24 * H + 9 * H - off; let c = 0; for (let k = s; k + H <= t + 1; k += H) c += truth(k)[0]; d.unshift({ aifstime_utc: st(t), aifstime_local: st(l), rain_trace: c.toFixed(1), air_temp: +truth(t)[1].toFixed(1), apparent_t: +(truth(t)[1] + 2).toFixed(1) }); } return { observations: { data: d } }; }
+  if (u.pathname.endsWith('/forecasts/hourly')) { const d = []; for (let t = Math.floor(NOW / H) * H; t < NOW + 72 * H; t += H) d.push({ time: new Date(t).toISOString(), temp: Math.round(truth(t)[1]), rain: { chance: 40, amount: { min: 0, max: truth(t)[0] * 2 } } }); return { data: d }; }
+  throw new Error('HTTP 503');
+}
+(async () => {
+  const b = await chromium.launch();
+  for (const [name, scheme] of [['light', 'light'], ['dark', 'dark']]) {
+    mode = 'ok';
+    const p = await b.newPage({ viewport: { width: 390, height: 800 }, colorScheme: scheme }), errs = [];
+    p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+    await p.exposeFunction('_f', async (id, url) => { try { const r = answer(new URL(url)); return [true, typeof r === 'string' ? r : JSON.stringify(r)]; } catch (e) { return [false, e.message]; } });
+    await p.addInitScript(n => { window.TEST_NOW = n; window.Native = { fetch: (i, u) => _f(i, u).then(r => onFetch(i, ...r)), getLocation: () => setTimeout(() => onLocation(-27.47, 153.03, 'Brisbane'), 50), checkUpdate() { }, versionCode: () => 1 }; }, NOW);
+    const url = 'file://' + path.resolve(__dirname, '../app/assets/index.html'), T = s => p.textContent(s);
+    await p.goto(url); await p.screenshot({ path: `${out}/${name}-0.png` });
+    await p.click('#useGps'); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent));
+    assert.match(await T('#pastSub'), /Measured at Brisbane/); console.log('24h', await T('#pastBig'), '| next', await T('#nextBig'), await T('#nextSub'));
+    assert.match(await T('.src'), /^\s*1\s*ECMWF/);
+    await p.click('#pastSeg [data-h=c]'); await p.fill('#pastCus input', '48'); assert.match(await T('#pastSub'), /48 hours/);
+    await p.click('#nextSeg [data-h=c]'); await p.click('#nextCus [data-d="1"]'); assert.match(await T('.src .vals'), /Next 25 h/);
+    await p.click('#place'); await p.fill('#favName', 'Home'); await p.click('#favAdd'); await p.screenshot({ path: `${out}/${name}-1.png` });
+    await p.click('#locClose'); await p.click('#pastSeg [data-h="1"]');
+    await p.reload(); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent));
+    assert.equal(await p.getAttribute('#pastSeg [data-h="1"]', 'aria-pressed'), 'true');
+    await p.click('#favs button'); await p.waitForTimeout(400); assert.match(await T('#pastSub'), /48 hours/);
+    await p.hover('#cRain'); assert.match(await T('#read'), /hour to/);
+    await p.screenshot({ path: `${out}/${name}-2.png`, fullPage: true });
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll');
+    await p.click('#place'); await p.fill('#q', 'brisb'); await p.waitForSelector('.hit'); await p.click('.hit'); await p.waitForTimeout(400); assert.equal(await T('#pName'), 'Brisbane');
+    mode = 'badmodel'; await p.click('#refresh'); await p.waitForTimeout(600); assert.equal(await p.locator('.src').count(), 8);
+    mode = 'nogauge'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#rankNote'), /weaker check/); assert.match(await T('#pastSub'), /Estimated by/); assert.match(await T('#sources'), /Bureau rain gauges \(HTTP 403\)/); assert.match(await T('#nextSub'), /closest to the other/);
+    await p.screenshot({ path: `${out}/${name}-3.png` });
+    mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
+    mode = 'down'; await p.click('#refresh'); await p.waitForTimeout(400); assert.match(await T('#msg'), /These numbers are from/); assert.match(await T('#pastSub'), /Measured/);
+    assert.deepEqual(errs, []); await p.close();
+  }
+  await b.close(); console.log('screens passed');
+})().catch(e => { console.error(e); process.exit(1); });

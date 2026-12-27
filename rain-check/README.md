@@ -1,0 +1,23 @@
+# Rain Check
+
+A small, ad-free Android weather app: how much it rained, how much it will rain, and how hot it is, where you're standing.
+
+**Download:** [RainCheck.apk](https://github.com/JaferSmash/next-train/raw/main/rain-check/RainCheck.apk). Open the link on an Android phone and allow the install. After that, the app offers updates itself.
+
+## What it does
+- Rain in the last 1 hour, 24 hours or any time up to 72 hours, measured by the nearest Bureau of Meteorology gauges.
+- Rain expected in the next 1 hour, 8 hours or any time up to 7 days.
+- Temperature now, today's low and high so far, and what's still to come.
+- Compares up to 11 sources and lists the most accurate first.
+- Location from GPS, a place search or coordinates. Settings are saved. A favourite saves a location with its rain times.
+
+## How sources are ranked
+Each source's forecast from a day earlier is compared with what the nearest gauge then measured. Rain, judged in 3-hour blocks, counts for 70 points and temperature for 30. Readings are kept on the phone for 30 days, so the ranking gets steadier with use. Sources with no public archive are scored from forecasts the app saves when it's opened. If no gauge answers, sources are compared with the middle of all the estimates instead, and the app says so.
+
+## How it's built
+- `app/assets/core.js` has the weather maths, `app.js` the screens. `app/src/` is a thin Java wrapper for location, downloads and updates.
+- `tools/build.sh` builds the APK without the Android SDK. The signing key is not in this repo.
+- `node test/core.js` checks the maths. `node test/ui.js <folder>` drives the screens with made-up weather (needs Playwright).
+
+## Data
+Bureau of Meteorology, [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), [MET Norway](https://api.met.no/) and World Weather Online through [wttr.in](https://wttr.in/). This app isn't affiliated with any of them. Don't rely on it for safety decisions.

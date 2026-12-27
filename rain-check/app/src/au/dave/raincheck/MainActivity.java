@@ -1,0 +1,200 @@
+package au.dave.raincheck;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.location.Address;
+import android.location.Geocoder;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.Window;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import org.json.JSONObject;
+
+public class MainActivity extends Activity {
+    static final int VERSION_CODE = __VC__;
+    static final String UPDATE_BASE = "__UPDATE_BASE__";
+    // The page may only ask for data from these weather services.
+    static final List<String> HOSTS = Arrays.asList("api.open-meteo.com", "previous-runs-api.open-meteo.com",
+        "geocoding-api.open-meteo.com", "api.weather.bom.gov.au", "reg.bom.gov.au", "api.met.no", "wttr.in");
+    WebView web;
+    Handler ui = new Handler(Looper.getMainLooper());
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        web.addJavascriptInterface(new Bridge(), "Native");
+        setContentView(web);
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override protected void onResume() { super.onResume(); js("window.onShow && onShow()"); }
+
+    @Override public void onBackPressed() {
+        web.evaluateJavascript("window.onBack && window.onBack()", v -> {
+            if (!"true".equals(v)) MainActivity.super.onBackPressed();
+        });
+    }
+
+    void js(String code) { ui.post(() -> web.evaluateJavascript(code, null)); }
+
+    boolean hasPerm() {
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (hasPerm()) locate();
+        else js("onLocationError('Location permission is off. Search for a place instead, or allow location in Settings.')");
+    }
+
+    void locate() {
+        if (!hasPerm()) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 1);
+            return;
+        }
+        final LocationManager lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        Location best = null;
+        try {
+            for (String pr : lm.getProviders(true)) {
+                Location l = lm.getLastKnownLocation(pr);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            }
+        } catch (SecurityException e) { }
+        if (best != null && System.currentTimeMillis() - best.getTime() < 2 * 60 * 1000) { send(best); return; }
+        final LocationListener[] ll = new LocationListener[1];
+        final boolean[] done = {false};
+        ll[0] = new LocationListener() {
+            public void onLocationChanged(Location l) { if (!done[0]) { done[0] = true; lm.removeUpdates(this); send(l); } }
+            public void onStatusChanged(String p, int st, Bundle x) { }
+            public void onProviderEnabled(String p) { }
+            public void onProviderDisabled(String p) { }
+        };
+        boolean any = false;
+        for (String pr : new String[]{LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER}) {
+            try {
+                if (lm.isProviderEnabled(pr)) { lm.requestLocationUpdates(pr, 0, 0, ll[0], Looper.getMainLooper()); any = true; }
+            } catch (SecurityException | IllegalArgumentException e) { }
+        }
+        if (!any) { js("onLocationError('Location is turned off on this phone. Turn it on, or search for a place.')"); return; }
+        final Location old = best;
+        ui.postDelayed(() -> {
+            if (done[0]) return;
+            done[0] = true; lm.removeUpdates(ll[0]);
+            if (old != null && System.currentTimeMillis() - old.getTime() < 60 * 60 * 1000) send(old);
+            else js("onLocationError('Could not find your location. Try again near a window, or search for a place.')");
+        }, 20000);
+    }
+
+    void send(Location l) {
+        final double la = l.getLatitude(), lo = l.getLongitude();
+        new Thread(() -> {
+            String name = "";
+            try {
+                List<Address> a = new Geocoder(this, Locale.getDefault()).getFromLocation(la, lo, 1);
+                if (a != null && !a.isEmpty()) {
+                    Address x = a.get(0);
+                    name = x.getLocality() != null ? x.getLocality() : x.getSubAdminArea() != null ? x.getSubAdminArea() : "";
+                }
+            } catch (Exception e) { }
+            js("onLocation(" + la + "," + lo + "," + JSONObject.quote(name) + ")");
+        }).start();
+    }
+
+    static byte[] get(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(10000); c.setReadTimeout(20000);
+        c.setRequestProperty("User-Agent", "RainCheckPersonal/1.0");
+        try {
+            int st = c.getResponseCode();
+            if (st != 200) throw new Exception("HTTP " + st);
+            InputStream in = c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384]; int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            return bo.toByteArray();
+        } finally { c.disconnect(); }
+    }
+
+    class Bridge {
+        @JavascriptInterface public void getLocation() { ui.post(MainActivity.this::locate); }
+        @JavascriptInterface public void fetch(int id, String url) {
+            new Thread(() -> {
+                try {
+                    URL u = new URL(url);
+                    if (!"https".equals(u.getProtocol()) || !HOSTS.contains(u.getHost())) throw new Exception("Host not allowed");
+                    js("onFetch(" + id + ",true," + JSONObject.quote(new String(get(url), "UTF-8")) + ")");
+                } catch (Exception e) {
+                    js("onFetch(" + id + ",false," + JSONObject.quote(String.valueOf(e.getMessage())) + ")");
+                }
+            }).start();
+        }
+        @JavascriptInterface public int versionCode() { return VERSION_CODE; }
+        @JavascriptInterface public void checkUpdate() {
+            if (UPDATE_BASE.startsWith("__")) return;
+            new Thread(() -> {
+                try {
+                    byte[] b = get(UPDATE_BASE + "version.json?t=" + System.currentTimeMillis());
+                    js("onUpdateInfo(" + JSONObject.quote(new String(b, "UTF-8")) + ")");
+                } catch (Exception e) { }
+            }).start();
+        }
+        @JavascriptInterface public void installUpdate(String file) {
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                js("onUpdateProgress('Allow Rain Check to install updates, then come back and tap Update again.')");
+                ui.post(() -> {
+                    try { startActivity(new Intent("android.settings.MANAGE_UNKNOWN_APP_SOURCES", Uri.parse("package:" + getPackageName()))); }
+                    catch (Exception e) { }
+                });
+                return;
+            }
+            new Thread(() -> {
+                try {
+                    js("onUpdateProgress('Downloading update…')");
+                    byte[] apk = get(UPDATE_BASE + file + "?t=" + System.currentTimeMillis());
+                    PackageInstaller pi = getPackageManager().getPackageInstaller();
+                    PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                    sp.setAppPackageName(getPackageName());
+                    int sid = pi.createSession(sp);
+                    PackageInstaller.Session ses = pi.openSession(sid);
+                    OutputStream out = ses.openWrite("update.apk", 0, apk.length);
+                    out.write(apk); ses.fsync(out); out.close();
+                    int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? 0x02000000 /* FLAG_MUTABLE */ : 0);
+                    ses.commit(PendingIntent.getBroadcast(MainActivity.this, sid, new Intent(MainActivity.this, InstallReceiver.class), fl).getIntentSender());
+                    ses.close();
+                    js("onUpdateProgress('Tap Update on the next screen to finish.')");
+                } catch (Exception e) {
+                    js("onUpdateProgress(" + JSONObject.quote("Update failed: " + e.getMessage()) + ")");
+                }
+            }).start();
+        }
+    }
+}
