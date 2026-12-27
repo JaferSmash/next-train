@@ -34,10 +34,20 @@ const north = C.pixel(bne, bne.lat + 0.4497, bne.lon); assert(north[0] === 256 &
 const nine = Date.UTC(2026, 11, 26, 23), hoursTo = (e, n, f) => Array.from({ length: n }, (_, i) => ({ a: e - (n - i) * H, b: e - (n - i - 1) * H, mm: f(e - (n - i - 1) * H) }));
 const end = nine + 8 * H, G = [{ km: 5, lastRain: end, rain: hoursTo(end, 80, t => t === end ? 2 : t === nine - H ? 4 : 0) }];
 const rad = { hour: { t: end, bin: 3 }, since: { t: end, bin: 3 }, days: [{ t: nine, bin: 4 }, { t: nine - 24 * H, bin: 0 }, { t: nine - 48 * H, bin: 0 }, { t: nine - 72 * H, bin: null }] };
-assert.deepEqual([C.spotRain(rad, G, 1).mm, C.spotRain(rad, G, 1).lo], [5, 5]);
-near(C.spotRain(rad, G, 24).mm, 15); assert.equal(C.spotRain(rad, G, 8).mm, 5); near(C.spotRain(rad, G, 72).mm, 15);
+assert.deepEqual([C.spotRain(rad, G, 1, nine).mm, C.spotRain(rad, G, 1, nine).lo], [5, 5]);
+near(C.spotRain(rad, G, 24, nine).mm, 15); assert.equal(C.spotRain(rad, G, 8, nine).mm, 5); near(C.spotRain(rad, G, 72, nine).mm, 15);
 assert.equal(C.spotRain(null, G, 24).mm, 6); assert.equal(C.spotRain(null, G, 24).radar, false); assert.equal(C.spotRain(null, [], 24), null);
-assert.equal(C.spotRain({ ...rad, days: [] }, G, 24).radar, false);
+assert.equal(C.spotRain({ ...rad, hour: null }, G, 24, nine).radar, false);
+// 30 days: the daily map fills the days the radar doesn't reach, and a missing day gives no total
+const grid = {}; for (let k = 3; k < 31; k++) grid[nine - k * 24 * H] = 1;
+assert.deepEqual(C.daysMissing(rad, {}, nine, nine - 120 * H), [nine - 72 * H, nine - 96 * H]);
+const month = C.spotRain(rad, G, 720, nine, grid); assert(month.map); near(month.mm, 15 + 26 + 16 / 24);
+assert.equal(C.spotRain(rad, G, 720, nine, {}), null); assert.equal(C.spotRain(rad, G, 0, nine, grid), null);
+near(C.spotRain(null, G, 720, nine, Object.assign({ [nine]: 4, [nine - 24 * H]: 0, [nine - 48 * H]: 0 }, grid)).mm, 2 + 4 + 26 + 16 / 24);
+// the .Z reader and the map lookup: value rises 1 mm per row and 0.1 mm per column
+const Z = require('./z.js'), row9 = r => ' ' + Array.from({ length: 886 }, (_, c) => (r + c / 10).toFixed(1)).join(' ') + '\n';
+const file = Z('ncols 886\nnrows 691\nxllcenter 112.0000\nyllcenter -44.5000\ncellsize 0.0500\nnodata_value 99999.90\n' + Array.from({ length: 8 }, (_, r) => row9(r)).join(''));
+near(C.gridRain(file, -10.1, 113), 4); near(C.gridRain(file, -10.125, 113), 4.5); assert.equal(C.gridRain(file, 5, 113), null); assert.equal(C.gridRain(file, -20, 113), null);
 // temperature carried from a gauge to a spot the model says is 2 degrees cooler
 const flat = v => [[0, v], [10 * H, v]]; near(C.spotTemps([{ km: 5, temps: [[H, 25]] }], [flat(20), flat(22)])[0][1], 23);
 console.log('all passed');

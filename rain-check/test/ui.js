@@ -4,12 +4,14 @@ const out = process.argv[2] || '.', NOW = Date.UTC(2026, 11, 27, 7, 40), off = 1
 const truth = t => { const h = new Date(t + off).getUTCHours(), d = Math.floor((t + off) / (24 * H)); return [h >= 14 && h <= 17 && d % 2 === 0 ? [2, 8.4, 3, .6][h - 14] : 0, 24 + 6 * Math.sin((h - 9) / 24 * 2 * Math.PI)]; };
 const bias = { ecmwf_ifs025: [1, .5], ukmo_seamless: [.8, 1], gfs_seamless: [2, 2], icon_seamless: [.5, 1.2], jma_seamless: [.2, 2.5], gem_seamless: [1.6, 1.5], meteofrance_seamless: [1.2, .8], cma_grapes_global: [0, 3] };
 const f2 = n => String(n).padStart(2, '0'), st = t => { const d = new Date(t); return d.getUTCFullYear() + f2(d.getUTCMonth() + 1) + f2(d.getUTCDate()) + f2(d.getUTCHours()) + f2(d.getUTCMinutes()) + '00'; };
-let mode = 'ok', pictures = {};
+let mode = 'ok', pictures = {}, maps = [];
+const map = require('./z.js')('ncols\nnrows\nx\ny\nc\nn\n' + (' 1'.repeat(886) + '\n').repeat(360)).toString('base64');
 function answer(u) {
   if (mode === 'down') throw new Error('offline');
   if (mode === 'nogauge' && u.host.includes('bom.gov')) throw new Error('HTTP 403');
   const q = u.searchParams;
   if (u.pathname.includes('.loop.shtml')) { if (mode === 'noradar') throw new Error('HTTP 503'); const k = u.pathname.match(/IDR66([BCD])/); if (!k) throw new Error('HTTP 404'); const end = { B: NOW - 5 * 60e3, C: NOW - 40 * 60e3, D: Date.UTC(2026, 11, 26, 23) }[k[1]], step = { B: 5 * 60e3, C: H, D: 24 * H }[k[1]]; return Array.from({ length: 7 }, (_, i) => `theImageNames[${i}] = "/radar/IDR66${k[1]}.T.${st(end - (6 - i) * step).slice(0, 12)}.png";`).join('\n'); }
+  if (u.pathname.endsWith('.grid.Z')) { maps.push(u.pathname.slice(-24, -16)); return map; }
   if (u.pathname.startsWith('/radar/')) return pictures[u.pathname[12]];
   if (q.get('latitude') && q.get('latitude').includes(',')) return q.get('latitude').split(',').map(() => ({ hourly: { time: [NOW / 1000 - 80 * 3600, NOW / 1000 + 7200], temperature_2m: [25, 25] } }));
   if (u.host.includes('open-meteo') && u.pathname.endsWith('/forecast')) {
@@ -40,13 +42,21 @@ function answer(u) {
     await p.click('#useGps'); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent));
     assert.match(await T('#pastSub'), /At your spot, in the 24 hours.*about \d+ to \d+ mm on the 500 m square/); console.log('24h', await T('#pastBig'), '| next', await T('#nextBig'), await T('#nextSub'));
     assert.match(await T('.src'), /^\s*1\s*ECMWF/);
-    await p.click('#pastSeg [data-h=c]'); await p.fill('#pastCus input', '48'); assert.match(await T('#pastSub'), /48 hours/);
+    await p.click('#pastSeg [data-h=c]'); await p.fill('#pastCus input', '48'); assert.match(await T('#pastSub'), /2 days/);
+    await p.click('#pastCus .clr'); assert.match(await T('#pastSub'), /Tap a button/);
+    for (const d of [4, 8, 24, 168, 168, 168, 168]) await p.click(`#pastCus [data-d="${d}"]`); assert.equal(await p.inputValue('#pastCus input'), '708');
+    await p.click('#pastCus [data-d="24"]'); assert.equal(await p.inputValue('#pastCus input'), '720');
+    await p.waitForFunction(() => /At your spot, in the 30 days/.test(document.getElementById('pastSub').textContent), null, { timeout: 20000 });
+    console.log('30 days', await T('#pastBig'), await T('#pastSub'), maps.length, 'maps', maps[0], maps[maps.length - 1]); assert.match(await T('.src .vals'), /Last 30 d\d/);
+    assert(maps.length >= 23 && maps.length <= 25); maps.length = 0; await p.screenshot({ path: `${out}/${name}-30.png` });
+    await p.click('#refresh'); await p.waitForTimeout(900); assert(maps.length <= 1, 'maps are kept'); maps.length = 0;
+    await p.fill('#pastCus input', '48'); assert.match(await T('#pastSub'), /in the 2 days/);
     await p.click('#nextSeg [data-h=c]'); await p.click('#nextCus [data-d="1"]'); assert.match(await T('.src .vals'), /Next 25 h/);
     await p.click('#place'); await p.fill('#favName', 'Home'); await p.click('#favAdd'); await p.screenshot({ path: `${out}/${name}-1.png` });
     await p.click('#locClose'); await p.click('#pastSeg [data-h="1"]');
     await p.reload(); await p.waitForFunction(() => /Updated/.test(document.getElementById('pSub').textContent));
     assert.equal(await p.getAttribute('#pastSeg [data-h="1"]', 'aria-pressed'), 'true');
-    await p.click('#favs button'); await p.waitForTimeout(400); assert.match(await T('#pastSub'), /48 hours/);
+    await p.click('#favs button'); await p.waitForTimeout(400); assert.match(await T('#pastSub'), /2 days/);
     await p.hover('#cRain'); assert.match(await T('#read'), /hour to/);
     await p.screenshot({ path: `${out}/${name}-2.png`, fullPage: true });
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'sideways scroll');

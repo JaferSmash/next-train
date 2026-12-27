@@ -9,7 +9,8 @@
   let S = Object.assign({ place: null, past: 24, next: 8, pastCustom: false, nextCustom: false, pastC: 6, nextC: 24, favs: [] }, get('settings', {}));
   const save = () => put('settings', S);
   const pastH = () => S.pastCustom ? S.pastC : S.past, nextH = () => S.nextCustom ? S.nextC : S.next;
-  const PAST_MAX = 72, NEXT_MAX = 168;
+  const PAST_MAX = 720, NEXT_MAX = 168;
+  const long = () => pastH() > 72; // the gauge feed stops at 3 days, so longer looks need more data
 
   // ---- network ----
   let fid = 0; const waiting = {};
@@ -22,13 +23,13 @@
 
   // ---- loading ----
   let D = null, run = 0, pending = 0;
-  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, temps: [], tz: null });
+  const empty = p => ({ place: p, at: 0, gauges: [], sources: [], prev: {}, failed: [], radar: null, temps: [], grid: {}, long: false, tz: null });
   const same = (a, b) => a && b && C.km(a.lat, a.lon, b.lat, b.lon) < 0.25;
   const cell = p => p.lat.toFixed(1) + ',' + p.lon.toFixed(1);
 
   function load() {
     const p = S.place; if (!p) return;
-    const me = ++run, keep = D && same(D.place, p) ? D : null, N = Object.assign(empty(p), keep ? { tz: keep.tz } : {});
+    const me = ++run, keep = D && same(D.place, p) ? D : null, N = Object.assign(empty(p), keep ? { tz: keep.tz, grid: keep.grid } : {}, { long: long() });
     if (!keep) D = N;
     const T = now(), ll = 'latitude=' + p.lat.toFixed(4) + '&longitude=' + p.lon.toFixed(4);
     const ids = C.MODELS.map(m => m[0]);
@@ -38,13 +39,13 @@
 
     // One request for every model. If one model is unavailable the service rejects the lot, so then ask one by one.
     const om = (base, vars, days, take) => {
-      const url = m => base + '?' + ll + '&hourly=' + vars + '&models=' + m.join(',') + '&past_days=' + days + '&forecast_days=' + (days === 3 ? 9 : 1) + '&timeformat=unixtime&timezone=auto';
+      const url = m => base + '?' + ll + '&hourly=' + vars + '&models=' + m.join(',') + '&past_days=' + days + '&forecast_days=' + (days === 14 ? 1 : 9) + '&timeformat=unixtime&timezone=auto';
       return fetchJson(url(ids)).then(j => take(j, ids)).catch(e => {
         if (!/HTTP 400/.test(e.message)) throw e;
         return Promise.all(ids.map((id, i) => fetchJson(url([id])).then(j => take(j, [id])).catch(x => { N.failed.push(C.MODELS[i][1] + ' (' + x.message + ')'); })));
       });
     };
-    job('Open-Meteo weather models', om('https://api.open-meteo.com/v1/forecast', 'temperature_2m,precipitation,precipitation_probability', 3, (j, m) => {
+    job('Open-Meteo weather models', om('https://api.open-meteo.com/v1/forecast', 'temperature_2m,precipitation,precipitation_probability', N.long ? 31 : 3, (j, m) => {
       if (j.timezone) N.tz = j.timezone;
       N.offset = (j.utc_offset_seconds || 0) * 1000;
       C.parseOpenMeteo(j, m).forEach(add);
@@ -67,7 +68,7 @@
         say(D && D.at ? "Couldn't reach the weather services. These numbers are from " + clock(D.at) + '.' : "Couldn't reach the weather services. Check your internet connection, then tap Refresh.");
         return draw();
       }
-      N.at = T; learn(N, T); D = N; say(''); put('last', D); draw();
+      N.at = T; learn(N, T); D = N; say(''); put('last', D); draw(); fill();
     });
   }
 
@@ -104,7 +105,7 @@
       const read = async i => i ? { t: i.t, bin: C.readBin(await square(await fetchText('https://reg.bom.gov.au' + i.path, true), x, y)) } : null;
       try {
         const [b, c, d] = await Promise.all([list('B'), list('C'), list('D')]);
-        const [hour, since, ...days] = await Promise.all([read(b[b.length - 1]), read(c[c.length - 1]).catch(() => null)].concat(d.slice(-4).map(i => read(i).catch(() => ({ t: i.t, bin: null })))));
+        const [hour, since, ...days] = await Promise.all([read(b[b.length - 1]), read(c[c.length - 1]).catch(() => null)].concat(d.slice(-7).map(i => read(i).catch(() => ({ t: i.t, bin: null })))));
         if (hour && hour.bin !== null && now() - hour.t < 1.5 * H) return { id: r.id, hour, since: since && since.bin !== null ? since : null, days };
         err = new Error('out of date');
       } catch (e) { err = e; }
@@ -118,6 +119,30 @@
       im.src = 'data:image/png;base64,' + b64;
     });
   }
+
+  // Older days come from the Bureau's daily rainfall map, one file a day. Days over a week old no longer change, so they're kept.
+  const nineAm = t => { const n = dayStart(t) + 9 * H; return n > t ? n - 24 * H : n; };
+  let filling = null, left = 0;
+  async function fill() {
+    const d = D; if (!d || !d.at || !long() || filling === d || !C.states(d.place.lat, d.place.lon).length) return;
+    const p = d.place, k = 'map_' + p.lat.toFixed(3) + ',' + p.lon.toFixed(3), kept = C.prune(get(k, {}), now() - 40 * 24 * H);
+    for (const t in kept) d.grid[t] = kept[t];
+    const need = C.daysMissing(d.radar, d.grid, nineAm(now()), now() - (pastH() + 1) * H);
+    if (!need.length) return draw();
+    filling = d; left = need.length; draw();
+    const one = async t => {
+      const day = fmt(t, { year: 'numeric' }) + fmt(t, { month: '2-digit' }) + fmt(t, { day: '2-digit' });
+      const b = atob(await fetchText('https://reg.bom.gov.au/web03/ncc/www/awap/rainfall/totals/daily/grid/0.05/history/nat/' + day + day + '.grid.Z', true));
+      const v = C.gridRain(Uint8Array.from(b, c => c.charCodeAt(0)), p.lat, p.lon);
+      if (v !== null) { d.grid[t] = v; if (now() - t > 7 * 24 * H) kept[t] = v; }
+    };
+    await Promise.all([0, 1, 2, 3].map(async () => { while (need.length && D === d) { await one(need.shift()).catch(() => { }); left--; if (D === d) draw(); } }));
+    if (Object.keys(kept).length) put(k, kept);
+    filling = null; if (D === d) { put('last', D); draw(); } else fill();
+  }
+  // After the past time changes: fetch more if the new time reaches further back than what's loaded
+  let longer = 0;
+  function reach() { clearTimeout(longer); if (long() && D && D.at) longer = setTimeout(() => D.long ? fill() : load(), 500); }
 
   // Remember readings and day-ahead forecasts, then score every source against the nearest gauge.
   function learn(N, T) {
@@ -138,7 +163,11 @@
   const fmt = (t, o) => { try { return new Intl.DateTimeFormat('en-AU', Object.assign({ timeZone: (D && D.tz) || undefined }, o)).format(t); } catch (e) { return new Intl.DateTimeFormat('en-AU', o).format(t); } };
   const clock = t => fmt(t, { hour: 'numeric', minute: '2-digit' });
   const hr = t => fmt(t, { hour: 'numeric' }).replace(/\s/g, '');
-  const hrs = n => n === 1 ? '1 hour' : n + ' hours';
+  const hrs = n => {
+    if (n < 48) return n === 1 ? '1 hour' : n + ' hours';
+    const d = Math.floor(n / 24), h = n % 24; return d + ' days' + (h ? ' ' + h + (h === 1 ? ' hour' : ' hours') : '');
+  };
+  const short = n => n < 48 ? n + ' h' : Math.floor(n / 24) + ' d' + (n % 24 ? ' ' + n % 24 + ' h' : '');
   const deg = v => v === null || v === undefined ? '–' : Math.round(v) + '°';
   const dist = k => k < 10 ? k.toFixed(1) + ' km' : Math.round(k) + ' km';
   const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
@@ -161,14 +190,16 @@
     el.onclick = e => {
       const h = e.target.dataset.h; if (!h) return;
       S[which + 'Custom'] = h === 'c'; if (h !== 'c') S[which] = +h;
-      save(); draw();
+      save(); draw(); reach();
     };
     const box = $(which + 'Cus'); box.hidden = !cus;
     if (!cus || box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
-    box.innerHTML = `<button data-d="-1" aria-label="One hour less">−</button><input type="number" inputmode="numeric" min="1" max="${max}" value="${S[which + 'C']}" aria-label="Hours"><button data-d="1" aria-label="One hour more">+</button><span class="small">hours, up to ${max}</span>`;
+    const adds = [[4, '+4 h'], [8, '+8 h'], [24, '+24 h']].concat(max > 168 ? [[168, '+7 days']] : []);
+    box.innerHTML = `<div class="custom"><button data-d="-1" aria-label="One hour less">−</button><input type="number" inputmode="numeric" min="0" max="${max}" value="${S[which + 'C']}" aria-label="Hours"><button data-d="1" aria-label="One hour more">+</button><span class="small">hours, up to ${max / 24} days</span><button class="clr" data-d="0">Clear</button></div>` +
+      `<div class="adds">${adds.map(a => `<button data-d="${a[0]}">${a[1]}</button>`).join('')}</div>`;
     const inp = box.querySelector('input');
-    const set = n => { if (!(n >= 1)) return; S[which + 'C'] = Math.min(max, Math.round(n)); save(); draw(); };
-    box.onclick = e => { if (e.target.dataset.d) { set(S[which + 'C'] + +e.target.dataset.d); inp.value = S[which + 'C']; } };
+    const set = n => { if (!(n >= 0)) return; S[which + 'C'] = Math.min(max, Math.round(n)); save(); draw(); reach(); };
+    box.onclick = e => { const d = e.target.dataset.d; if (d !== undefined) { set(+d ? S[which + 'C'] + +d : 0); inp.value = S[which + 'C']; } };
     inp.oninput = () => set(+inp.value);
     inp.onchange = () => { inp.value = S[which + 'C']; };
   }
@@ -179,15 +210,19 @@
     $('main').hidden = !S.place;
     if (!S.place || !D) return;
     segment('past', [1, 24], PAST_MAX); segment('next', [1, 8], NEXT_MAX);
-    const T = now(), P = pastH(), N = nextH(), src = D.sources;
+    const T = now(), P = pastH(), N = nextH(), src = D.sources, none = 'Tap a button above to add time.';
 
     // past
-    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P);
-    const est = src.map(s => s.noPast ? null : C.rainIn(s.rain, T - P * H, T)), ei = est.findIndex(v => v !== null);
-    if (spot) {
+    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P, nineAm(T), D.grid), busy = P > 72 && !spot && (filling === D || pending);
+    const est = src.map(s => s.noPast || !P ? null : C.rainIn(s.rain, T - P * H, T)), ei = est.findIndex(v => v !== null);
+    if (!P || busy) {
+      $('pastBig').innerHTML = big(null);
+      $('pastSub').textContent = !P ? none : filling === D ? `Loading older days, ${left} to go…` : 'Loading…';
+    } else if (spot) {
       $('pastBig').innerHTML = big(spot.mm);
       const range = spot.hi === 0 ? 'no rain' : `about ${C.mm(spot.lo)} to ${C.mm(spot.hi)} mm`;
-      $('pastSub').textContent = spot.radar ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. Rain radar shows ${range} on the 500 m square you're in.`
+      $('pastSub').textContent = spot.map ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. ${D.radar ? 'Recent days are from rain radar, about 500 m squares. Older days are' : 'Full days are'} from the Bureau's daily rainfall map, 5 km squares.` + ' Longer totals are estimates.'
+        : spot.radar ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. Rain radar shows ${range} on the 500 m square you're in.`
         : g.length > 1 ? `Worked out for your spot from the gauges below, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}` : `From the only gauge nearby, in the ${hrs(P)} to ${clock(spot.end)}. ${pending ? 'Checking rain radar…' : 'No rain radar covers this.'}`;
     } else {
       $('pastBig').innerHTML = big(ei < 0 ? null : est[ei]);
@@ -196,9 +231,9 @@
     $('gauges').innerHTML = g.length ? '<div class="small">Rain gauges around you</div>' + g.map(x => `<div class="ln"><span>${esc(x.g.name)}, ${dist(x.g.km)}</span><b>${C.mm(x.mm)} mm</b></div>`).join('') : '';
 
     // next
-    const fc = src.map(s => C.rainIn(s.rain, T, T + N * H)), fi = fc.findIndex(v => v !== null), have = fc.filter(v => v !== null);
+    const fc = src.map(s => N ? C.rainIn(s.rain, T, T + N * H) : null), fi = fc.findIndex(v => v !== null), have = fc.filter(v => v !== null);
     $('nextBig').innerHTML = big(fi < 0 ? null : fc[fi]);
-    if (fi < 0) $('nextSub').textContent = pending ? 'Loading…' : 'No forecast covers this time.';
+    if (fi < 0) $('nextSub').textContent = !N ? none : pending ? 'Loading…' : 'No forecast covers this time.';
     else {
       const s = src[fi], cs = [s].concat(src).map(x => ({ x, c: C.chanceIn(x, T, T + N * H) })).find(x => x.c !== null);
       const lo = C.mm(Math.min(...have)), hi = C.mm(Math.max(...have));
@@ -278,7 +313,7 @@
       const why = a ? `${a.wet ? `Right about wet or dry ${Math.round(a.hit * 100)}% of the time. Rain out by ${a.rainErr.toFixed(1)} mm per 3 hours` : 'No rain fell while it was being checked'}. Temperature out by ${a.tempErr.toFixed(1)}°. Checked over ${a.hours} hours.`
         : any ? 'Not scored yet. The app scores it from forecasts it saves each time you open it.' : '';
       return `<div class="src"><div class="srcTop"><span class="n">${a ? ++n : '–'}</span><span class="nm">${esc(s.name)} <span class="small">${esc(s.note)}</span></span><span class="sc">${a ? a.score : ''}</span></div>
-        <div class="srcIn"><div class="vals"><div><span class="small">Last ${P} h</span><b>${est[i] === null ? '–' : C.mm(est[i]) + ' mm'}</b></div><div><span class="small">Next ${N} h</span><b>${fc[i] === null ? '–' : C.mm(fc[i]) + ' mm'}</b></div><div><span class="small">Now</span><b>${deg(t)}</b></div></div>
+        <div class="srcIn"><div class="vals"><div><span class="small">Last ${short(P)}</span><b>${est[i] === null ? '–' : C.mm(est[i]) + ' mm'}</b></div><div><span class="small">Next ${short(N)}</span><b>${fc[i] === null ? '–' : C.mm(fc[i]) + ' mm'}</b></div><div><span class="small">Now</span><b>${deg(t)}</b></div></div>
         <div class="small">${why}</div></div></div>`;
     }).join('') + (D.failed && D.failed.length ? `<p class="small">Didn't answer: ${esc(D.failed.join(', '))}.</p>` : '');
   }
@@ -293,11 +328,11 @@
     for (const [k, std] of [['past', [1, 24]], ['next', [1, 8]]]) {
       const c = !std.includes(f[k]); S[k + 'Custom'] = c; S[k + (c ? 'C' : '')] = f[k];
     }
-    if (f.place.gps) { save(); draw(); gps(); } else setPlace(f.place);
+    if (f.place.gps) { save(); draw(); reach(); gps(); } else setPlace(f.place);
   }
   $('favs').onclick = e => { const f = S.favs[e.target.dataset.i]; if (f) useFav(f); };
   function favList() {
-    $('favList').innerHTML = S.favs.map((f, i) => `<div class="fv"><div><b>${esc(f.name)}</b><br><span class="small">${f.place.gps ? 'Where I am' : esc(f.place.name)}, last ${f.past} h, next ${f.next} h</span></div><button data-i="${i}" aria-label="Remove ${esc(f.name)}">Remove</button></div>`).join('');
+    $('favList').innerHTML = S.favs.map((f, i) => `<div class="fv"><div><b>${esc(f.name)}</b><br><span class="small">${f.place.gps ? 'Where I am' : esc(f.place.name)}, last ${short(f.past)}, next ${short(f.next)}</span></div><button data-i="${i}" aria-label="Remove ${esc(f.name)}">Remove</button></div>`).join('');
     $('favAdd').disabled = !S.place; $('favName').value = S.place ? (S.place.gps ? 'Where I am' : S.place.name.split(',')[0]) : '';
   }
   $('favList').onclick = e => { if (e.target.dataset.i !== undefined) { S.favs.splice(+e.target.dataset.i, 1); save(); favList(); favs(); } };

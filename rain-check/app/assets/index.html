@@ -32,7 +32,8 @@ h2{font-size:18px;margin:0 0 8px}
 .seg button.on{background:var(--btn);border-color:var(--btn);color:#fff}
 .custom{display:flex;align-items:center;gap:8px;margin-top:8px}
 .custom input{width:84px;min-height:44px;text-align:center;font-size:18px;font-weight:700;border-radius:10px;border:1px solid var(--line);background:var(--bg)}
-.custom button{width:48px;padding:0;font-size:22px}
+.custom button{width:48px;padding:0;font-size:22px}.custom .clr{width:auto;padding:0 12px;font-size:15px;margin-left:auto}
+.adds{display:flex;gap:8px;margin-top:8px}.adds button{flex:1;padding:0 4px}
 .lines{margin-top:10px}
 .ln{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
 .ln b{white-space:nowrap}
@@ -78,13 +79,13 @@ h3{font-size:16px;margin:24px 0 6px}
 <main id="main">
 <section>
   <h2>How much it rained</h2>
-  <div class="seg" id="pastSeg"></div><div class="custom" id="pastCus"></div>
+  <div class="seg" id="pastSeg"></div><div id="pastCus"></div>
   <div class="big" id="pastBig"></div><div id="pastSub"></div>
   <div class="lines" id="gauges"></div>
 </section>
 <section>
   <h2>How much it will rain</h2>
-  <div class="seg" id="nextSeg"></div><div class="custom" id="nextCus"></div>
+  <div class="seg" id="nextSeg"></div><div id="nextCus"></div>
   <div class="big" id="nextBig"></div><div id="nextSub"></div>
 </section>
 <section>

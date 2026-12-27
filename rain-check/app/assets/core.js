@@ -184,33 +184,83 @@
   }
   const gaugeRain = (gauges, a, b) => blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, a, Math.max(a + 1, Math.min(b, g.lastRain))) })));
   const clamp = (v, r) => Math.min(r[1], Math.max(r[0], v));
+  // The Bureau's daily rainfall map of Australia is a grid of numbers in a Unix .Z file. This unpacks it only as far as asked.
+  function unZ(bytes, done) {
+    const max = bytes[2] & 31, block = bytes[2] & 128, out = [], pre = new Uint16Array(1 << max), suf = new Uint8Array(1 << max), stack = [];
+    for (let i = 0; i < 256; i++) suf[i] = i;
+    let bits = 9, free = block ? 257 : 256, pos = 24, start = 24, old = -1, fin = 0;
+    const align = () => { const g = bits * 8, r = (pos - start) % g; if (r) pos += g - r; start = pos; }; // codes come in groups of eight
+    while (pos + bits <= bytes.length * 8) {
+      if (free > (1 << bits) - 1 && bits < max) { align(); bits++; continue; }
+      const k = pos >> 3, code = ((bytes[k] | bytes[k + 1] << 8 | bytes[k + 2] << 16) >>> (pos & 7)) & ((1 << bits) - 1); pos += bits;
+      if (code === 256 && block) { align(); bits = 9; free = 256; continue; } // table restarts; the next code fills the unused slot 256
+      if (old < 0) { old = fin = code; out.push(code); continue; }
+      let c = code; if (c >= free) { stack.push(fin); c = old; }
+      while (c >= 256) { stack.push(suf[c]); c = pre[c]; }
+      fin = suf[c]; stack.push(fin);
+      while (stack.length) { const b = stack.pop(); out.push(b); if (b === 10 && done(out)) return out; }
+      if (free < 1 << max) { pre[free] = old; suf[free] = fin; free++; }
+      old = code;
+    }
+    return out;
+  }
+  // Rain at a place from that map, blending the four grid points around it. Null off the map.
+  function gridRain(bytes, lat, lon) {
+    const r = (-10 - lat) / 0.05, c = (lon - 112) / 0.05, r0 = Math.floor(r), c0 = Math.floor(c);
+    if (r0 < 0 || r0 > 689 || c0 < 0 || c0 > 884) return null;
+    let lines = 0, from = 0;
+    const out = unZ(bytes, o => { lines++; if (lines === 6 + r0) from = o.length; return lines === 6 + r0 + 2; });
+    if (lines < 6 + r0 + 2) return null;
+    let text = ''; for (let i = from; i < out.length; i++) text += String.fromCharCode(out[i]);
+    const row = text.trim().split('\n').map(l => l.trim().split(/\s+/).slice(c0, c0 + 2).map(Number)), y = r - r0, x = c - c0;
+    if (row.length !== 2 || row.some(l => l.length !== 2 || l.some(v => !(v >= 0 && v < 5000)))) return null;
+    return Math.round(10 * ((row[0][0] * (1 - x) + row[0][1] * x) * (1 - y) + (row[1][0] * (1 - x) + row[1][1] * x) * y)) / 10;
+  }
+
   // radar = {hour:{t,bin}, since:{t,bin}, days:[{t,bin}]}: last hour, since 9 am, and full days to 9 am.
+  // grid = {time: mm}: full days to 9 am from the daily map, for days the radar pictures don't reach.
   // The radar says how much fell on the spot, as a range. The gauges pick the value inside that range and, when the
-  // window covers only part of a day, how much of the day's rain fell in that part.
-  function spotRain(radar, gauges, hours) {
-    const end = radar && radar.hour ? radar.hour.t : Math.max(0, ...gauges.map(g => g.lastRain)); if (!end) return null;
+  // window covers only part of a day, how much of the day's rain fell in that part. nine is the latest 9 am there.
+  const dayBin = (radar, t) => { const d = radar && radar.days.find(x => Math.abs(x.t - t) < 2 * H); return d && d.bin !== null ? d.bin : null; };
+  const dayGrid = (grid, t) => { const k = Object.keys(grid || {}).find(k => Math.abs(k - t) < 2 * H); return k === undefined ? null : grid[k]; };
+  // Full days the window touches that neither the radar nor the gauges' three days can supply
+  function daysMissing(radar, grid, nine, from) {
+    const out = []; for (let t = nine; t > from; t -= 24 * H) if (dayBin(radar, t) === null && dayGrid(grid, t) === null) out.push(t);
+    return out;
+  }
+  function spotRain(radar, gauges, hours, nine, grid) {
+    if (!hours) return null;
+    const live = !!(radar && radar.hour), end = live ? radar.hour.t : Math.max(0, ...gauges.map(g => g.lastRain)); if (!end) return null;
     const from = end - hours * H;
-    const byGauge = () => { const v = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - hours * H, g.lastRain) }))); return v === null ? null : { mm: v, lo: v, hi: v, end, radar: false }; };
-    if (!radar || !radar.hour) return byGauge();
-    const last = levels(radar.hour.bin), g1 = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - H, g.lastRain) })));
-    const hour = clamp(g1 === null ? (last[0] + last[1]) / 2 : g1, last);
-    if (hours === 1) return { mm: hour, lo: last[0], hi: last[1], end, radar: true };
-    const days = radar.days.slice().sort((x, y) => y.t - x.t), nine = days.length ? days[0].t : 0;
-    if (!nine || end <= nine || end - nine > 25 * H) return byGauge();
-    const since = radar.since && radar.since.t > nine ? radar.since : null, tail = since ? clamp((end - since.t) / H, [0, 1]) : Math.min(1, (end - nine) / H);
-    if (!since && end - nine > 1.5 * H) return byGauge();
-    const base = since ? levels(since.bin) : [0, 0], parts = [{ a: nine, b: end, r: [base[0] + tail * last[0], base[1] + tail * last[1]] }];
-    for (const d of days) parts.push({ a: d.t - 24 * H, b: d.t, r: d.bin === null ? null : levels(d.bin) });
-    let mm = 0, lo = 0, hi = 0, covered = 0;
+    const byGauge = () => { const v = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - hours * H, g.lastRain) }))); return v === null ? null : { mm: v, lo: v, hi: v, end, radar: false, map: false }; };
+    if (!live && hours <= 72) { const v = byGauge(); if (v) return v; }
+    let last = [0, 0], hour = 0;
+    if (live) {
+      last = levels(radar.hour.bin);
+      const g1 = blend(gauges.map(g => ({ km: g.km, v: rainIn(g.rain, g.lastRain - H, g.lastRain) })));
+      hour = clamp(g1 === null ? (last[0] + last[1]) / 2 : g1, last);
+      if (hours === 1) return { mm: hour, lo: last[0], hi: last[1], end, radar: true, map: false };
+    }
+    if (!nine || end - nine > 25 * H) return byGauge();
+    let map = false; const parts = [];
+    if (end > nine) {
+      const since = live && radar.since && radar.since.t > nine ? radar.since : null, tail = since ? clamp((end - since.t) / H, [0, 1]) : Math.min(1, (end - nine) / H);
+      const base = since ? levels(since.bin) : [0, 0], ok = live && (since || end - nine <= 1.5 * H);
+      parts.push({ a: nine, b: end, r: ok ? [base[0] + tail * last[0], base[1] + tail * last[1]] : null });
+    }
+    for (let t = nine; t > from; t -= 24 * H) {
+      const bin = dayBin(radar, t), v = bin === null ? dayGrid(grid, t) : null; if (v !== null) map = true;
+      parts.push({ a: t - 24 * H, b: t, r: bin !== null ? levels(bin) : v !== null ? [v, v] : null });
+    }
+    let mm = 0, lo = 0, hi = 0;
     for (const p of parts) {
       const a = Math.max(p.a, from); if (a >= p.b) continue;
       const whole = gaugeRain(gauges, p.a, p.b), part = gaugeRain(gauges, a, p.b);
-      if (!p.r) { if (part === null) return byGauge(); mm += part; lo += part; hi += part; covered += p.b - a; continue; }
+      if (!p.r) { if (part === null) return byGauge(); mm += part; lo += part; hi += part; continue; }
       const f = whole !== null && part !== null && whole >= 0.2 ? Math.min(1, part / whole) : (p.b - a) / (p.b - p.a);
-      mm += f * clamp(whole === null ? (p.r[0] + p.r[1]) / 2 : whole, p.r); lo += f * p.r[0]; hi += f * p.r[1]; covered += p.b - a;
+      mm += f * clamp(whole === null ? (p.r[0] + p.r[1]) / 2 : whole, p.r); lo += f * p.r[0]; hi += f * p.r[1];
     }
-    if (covered < 0.98 * hours * H) return byGauge();
-    return { mm: Math.max(mm, hour), lo: Math.max(lo, last[0]), hi: Math.max(hi, last[1]), end, radar: true };
+    return { mm: Math.max(mm, hour), lo: Math.max(lo, last[0]), hi: Math.max(hi, last[1]), end, radar: live, map };
   }
   // Temperature at the spot: each gauge's reading, shifted by the difference a weather model gives between the
   // gauge and the spot (height, distance from the sea), then blended. model[0] is the spot, model[i+1] is gauge i.
@@ -284,7 +334,7 @@
   }
   const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
 
-  g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, pixel, readBin, radarImages, blend, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
+  g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, pixel, readBin, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
     parseBomHourly, parseMetNo, parseWttr, hourly, middle, score, rank, note, prune, chanceIn, mm };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
