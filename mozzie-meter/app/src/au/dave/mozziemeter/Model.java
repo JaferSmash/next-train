@@ -15,7 +15,7 @@ import org.json.JSONObject;
  *  No Android code apart from org.json, so it can be tested on a computer. README.md explains the numbers. */
 class Model {
     static final long H = 3600000L, DAY = 24 * H;
-    static final double YES = 0.35, MAYBE = 0.17;
+    static final int HIGH = 60, SOME_CHANCE = 35; // percent
 
     /** Everything the model needs. Saved after each download so the widget can redraw without one. */
     static class In {
@@ -130,7 +130,9 @@ class Model {
         double[] w = in.weather(t, true); if (w == null) return -1;
         return numbers(in, t) * warmFactor(w[0]) * windFactor(w[2]) * airFactor(w[1], w[3]) * hourFactor(p, t, tidePart(in, t)[0]);
     }
-    static int level(double r) { return r < 0 ? -1 : r >= YES ? 2 : r >= MAYBE ? 1 : 0; }
+    /** Risk as a chance of mozzies, to the nearest 5%. An estimate: the curve isn't fitted to bite or trap counts. -1 if unknown. */
+    static int percent(double r) { return r < 0 ? -1 : (int) clamp(Math.round(20 * (1 - Math.exp(-2.6 * r))) * 5, 5, 95); }
+    static int level(double r) { int p = percent(r); return p < 0 ? -1 : p >= HIGH ? 2 : p >= SOME_CHANCE ? 1 : 0; }
 
     static TimeZone zone(In in) { return in.tz.isEmpty() ? TimeZone.getDefault() : TimeZone.getTimeZone(in.tz); }
     static long noon(long t, TimeZone z) { long off = z.getOffset(t); return Math.floorDiv(t + off, DAY) * DAY + 12 * H - off; }
@@ -169,8 +171,7 @@ class Model {
         String k = p.kind == 0 ? "at dawn" : p.kind == 1 ? "in the day" : "evening";
         return day <= 0 ? p.kind == 0 ? "At dawn" : p.kind == 1 ? "Later today" : "This evening" : when + " " + k;
     }
-    static final String[] ANSWER = {"No", "Maybe", "Yes"};
-    /** What matters most in a no or maybe: 0 numbers, 1 wind, 2 cool, 3 time of day, 4 hot, dry or wet weather */
+    /** What matters most when the chance is low or middling: 0 numbers, 1 wind, 2 cool, 3 time of day, 4 hot, dry or wet weather */
     static int why(In in, Part p) {
         long mid = (Math.max(p.from, p.a) + p.to) / 2; double c = warmFactor(p.air[0]);
         double[] v = {numbers(in, mid), windFactor(p.air[2]) + 0.1, c + 0.1, p.kind == 1 ? 0.5 : 9, 9};
@@ -183,9 +184,9 @@ class Model {
     static String advice(In in, Part p, long now) {
         if (p.level < 0) return "No forecast for this time.";
         TimeZone z = zone(in); boolean all = p.from <= Math.max(now, p.a) + 10 * M && p.to >= p.b - 20 * M, begun = p.from <= now + 10 * M;
-        if (p.level == 2) return "Put it on if you'll be outside " + (begun ? "before " + clock(z, p.to) : "between " + clock(z, p.from) + " and " + clock(z, p.to)) + ".";
+        if (p.level == 2) return "Put repellent on if you'll be outside " + (begun ? "before " + clock(z, p.to) : "between " + clock(z, p.from) + " and " + clock(z, p.to)) + ".";
         int y = why(in, p); String s = LESS[y];
-        if (p.level == 1) return "Worth it if you'll be sitting outside" + (all || p.kind == 1 ? "" : begun ? " before " + clock(z, p.to) : " between " + clock(z, p.from) + " and " + clock(z, p.to)) + ". " + SOME[y] + ".";
+        if (p.level == 1) return "Repellent is worth it if you'll be sitting outside" + (all || p.kind == 1 ? "" : begun ? " before " + clock(z, p.to) : " between " + clock(z, p.from) + " and " + clock(z, p.to)) + ". " + SOME[y] + ".";
         return s + ".";
     }
 
@@ -193,7 +194,7 @@ class Model {
     static Part main(List<Part> l) { return l.get(0).kind == 1 ? l.get(1) : l.get(0); }
 
     static JSONObject row(In in, Part p, long now) throws Exception {
-        return new JSONObject().put("name", partName(p, now, zone(in))).put("level", p.level).put("advice", advice(in, p, now)).put("a", p.a).put("b", p.b);
+        return new JSONObject().put("name", partName(p, now, zone(in))).put("percent", percent(p.peak)).put("level", p.level).put("advice", advice(in, p, now)).put("a", p.a).put("b", p.b);
     }
 
     static JSONObject run(In in, long now) throws Exception {
@@ -207,12 +208,12 @@ class Model {
         for (int k = 0; k < 24; k++) {
             long t = Math.max(now, h0 + k * H + H / 2); while (i < l.size() - 1 && l.get(i).b <= t) i++;
             double r = risk(in, l.get(i), t);
-            hours.put(new JSONObject().put("t", f(z, "ha", h0 + k * H).toLowerCase(Locale.ENGLISH)).put("risk", Math.round(r * 1000) / 1000.0).put("level", level(r)));
+            hours.put(new JSONObject().put("t", f(z, "ha", h0 + k * H).toLowerCase(Locale.ENGLISH)).put("percent", percent(r)).put("level", level(r)));
         }
         o.put("hours", hours);
 
         JSONArray nights = new JSONArray(); n = 0;
-        for (Part p : l) if (p.kind == 2 && p.level >= 0 && n++ < 7) nights.put(new JSONObject().put("day", noon(p.set, z) == noon(now, z) ? "Today" : f(z, "EEE", p.set)).put("level", p.level).put("risk", Math.round(p.peak * 1000) / 1000.0));
+        for (Part p : l) if (p.kind == 2 && p.level >= 0 && n++ < 7) nights.put(new JSONObject().put("day", noon(p.set, z) == noon(now, z) ? "Today" : f(z, "EEE", p.set)).put("level", p.level).put("percent", percent(p.peak)));
         o.put("nights", nights);
 
         // Why

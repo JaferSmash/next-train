@@ -1,8 +1,8 @@
 // Draws the answer. All the working out is in Model.java, so the widget and the app always agree.
 (function () {
-  const $ = id => document.getElementById(id), NV = window.Native, ANS = ['No', 'Maybe', 'Yes'];
+  const $ = id => document.getElementById(id), NV = window.Native;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const ans = l => l < 0 ? '–' : ANS[l];
+  const pc = x => x.percent < 0 ? '–' : x.percent + '%';
   let S = {}, locating = false, note = '';
 
   function draw() {
@@ -13,13 +13,13 @@
     $('msg').textContent = m; $('msg').hidden = !m;
     $('main').hidden = !r; if (!r) return;
     const w = r.main;
-    $('hero').className = 'l' + w.level; $('when').textContent = w.name.charAt(0).toLowerCase() + w.name.slice(1); $('ans').textContent = ans(w.level); $('advice').textContent = w.advice;
-    $('rows').innerHTML = r.rows.map(x => `<div class="row"><span class="tag l${x.level}">${ans(x.level)}</span><div><b>${esc(x.name)}</b><span class="small">${esc(x.advice)}</span></div></div>`).join('');
+    $('hero').className = 'l' + w.level; $('when').textContent = w.name.charAt(0).toLowerCase() + w.name.slice(1); $('ans').textContent = pc(w); $('advice').textContent = w.advice;
+    $('rows').innerHTML = r.rows.map(x => `<div class="row"><span class="tag l${x.level}">${pc(x)}</span><div><b>${esc(x.name)}</b><span class="small">${esc(x.advice)}</span></div></div>`).join('');
     $('ahead').textContent = r.ahead; $('ahead').hidden = !r.ahead;
-    $('bars').innerHTML = r.hours.map(h => `<i class="b${h.level}" style="height:${Math.min(100, Math.max(3, h.risk / 0.7 * 100))}%"></i>`).join('');
-    $('bars').setAttribute('aria-label', 'Hour by hour: ' + r.hours.map(h => h.t + ' ' + ans(h.level)).join(', '));
+    $('bars').innerHTML = r.hours.map(h => `<i class="b${h.level}" style="height:${Math.max(3, h.percent)}%"></i>`).join('');
+    $('bars').setAttribute('aria-label', 'Hour by hour: ' + r.hours.map(h => h.t + ' ' + pc(h)).join(', '));
     $('ticks').innerHTML = r.hours.filter((h, i) => i % 4 === 0).map(h => `<span>${h.t}</span>`).join('');
-    $('nights').innerHTML = r.nights.map(n => `<div>${n.day}<b class="b${n.level}">${ans(n.level)}</b></div>`).join('');
+    $('nights').innerHTML = r.nights.map(n => `<div>${n.day}<b class="b${n.level}">${pc(n)}</b></div>`).join('');
     $('whyHead').textContent = 'Why: ' + r.whyFor.charAt(0).toLowerCase() + r.whyFor.slice(1);
     const T = ['Few', 'Some', 'Lots'];
     $('why').innerHTML = `<div class="row"><span class="tag l${r.numbers}">${T[r.numbers]}</span><div><b>Mozzies about</b><span class="small">An estimate from the rain, tides and warmth below.</span></div></div>` +

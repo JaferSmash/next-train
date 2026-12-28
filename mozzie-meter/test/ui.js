@@ -10,13 +10,13 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
       window.fail = () => send(false, "Couldn't reach the weather services."); window.badGps = false;
       window.Native = { show: () => send(false), refresh: () => { calls.push('refresh'); send(true); setTimeout(() => { on = true; send(false); }, 30); }, setPlace: (lat, lon, name, gps) => { calls.push(['place', lat, lon, name, gps]); place = { lat, lon, name, gps }; Native.refresh(); },
         getLocation: () => setTimeout(() => badGps ? onLocationError('Location is turned off.') : onLocation(-27.158, 152.957, 'Burpengary'), 10), search: (id, q) => setTimeout(() => onSearch(id, q === 'zzz' ? [] : [{ name: 'Burpengary <b>', sub: 'Queensland, Australia', lat: -27.16, lon: 152.96 }]), 5),
-        versionName: () => '1.0', versionCode: () => 1, canPin: () => true, pin: () => calls.push('pin'), checkUpdate: () => calls.push('check'), canInstallQuietly: () => true, canInstall: () => window.allowed, refused: () => 0, allowInstalls: () => { calls.push('allow'); window.allowed = true; onShow(); }, prepareUpdate: (f, v) => calls.push(f + v) };
+        versionName: () => '1.1', versionCode: () => 1, canPin: () => true, pin: () => calls.push('pin'), checkUpdate: () => calls.push('check'), canInstallQuietly: () => true, canInstall: () => window.allowed, refused: () => 0, allowInstalls: () => { calls.push('allow'); window.allowed = true; onShow(); }, prepareUpdate: (f, v) => calls.push(f + v) };
     }, result);
     await p.goto(url); await p.waitForSelector('#locPage.open'); assert(!await p.isVisible('#main'));
     await p.fill('#q', 'zzz'); await p.waitForSelector('text=No places found'); await p.fill('#q', 'Burp'); await p.click('.hit'); await p.waitForSelector('#main:not([hidden])');
     assert.equal(await p.textContent('#pName'), 'Burpengary <b>');
     await p.click('#place'); await p.click('#useGps'); await p.waitForFunction(() => /Your location.*Updated/.test(document.getElementById('pSub').textContent));
-    assert.equal(await p.textContent('#ans'), ['No', 'Maybe', 'Yes'][result.main.level]); assert.equal(await p.locator('#bars i').count(), 24); assert.equal(await p.locator('#nights div').count(), 7);
+    assert.equal(await p.textContent('#ans'), result.main.percent + '%'); assert.equal(await p.locator('#bars i').count(), 24); assert.equal(await p.locator('#nights div').count(), 7);
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits the width');
     await p.screenshot({ path: path.join(dir, name + '.png'), fullPage: true });
     await p.click('[data-open=usePage]'); assert(await p.isVisible('text=Babies under 3 months')); await p.screenshot({ path: path.join(dir, name + '-use.png') }); assert.equal(await p.evaluate(() => onBack()), true); assert.equal(await p.evaluate(() => onBack()), false);

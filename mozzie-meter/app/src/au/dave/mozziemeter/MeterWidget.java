@@ -22,12 +22,12 @@ public class MeterWidget extends AppWidgetProvider {
 
     static void drawAll(Context c) {
         if (!any(c)) return;
-        String top = "Repellent?", big = "–", sub = "Open the app to set your place"; int level = -1;
+        String top = "Chance of mozzies", big = "–", sub = "Open the app to set your place"; int level = -1;
         try {
             Model.In in = Store.inputs(c); long now = System.currentTimeMillis();
             if (in != null && now - in.at < 2 * Model.DAY) {
                 JSONObject m = Model.run(in, now).getJSONObject("main"); level = m.getInt("level");
-                top = "Repellent?"; big = level < 0 ? "–" : Model.ANSWER[level]; sub = m.getString("name") + ", " + in.name;
+                big = level < 0 ? "–" : m.getInt("percent") + "%"; sub = m.getString("name") + ", " + in.name;
             } else if (Store.place(c) != null) sub = "Open the app to update";
         } catch (Exception e) { }
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
