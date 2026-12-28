@@ -213,6 +213,7 @@
   // Whole pictures: every pixel's step on the rainfall scale, the middle of a step in mm, and the colour for an amount
   const binKeys = new Map(COLOURS.map((c, i) => [c[0] << 16 | c[1] << 8 | c[2], i + 1]));
   function allBins(rgba) { const out = new Uint8Array(rgba.length / 4); for (let i = 0; i < out.length; i++) if (rgba[i * 4 + 3] > 8) out[i] = binKeys.get(rgba[i * 4] << 16 | rgba[i * 4 + 1] << 8 | rgba[i * 4 + 2]) || 0; return out; }
+  const allRates = rgba => { const out = new Float32Array(rgba.length / 4); for (let i = 0; i < out.length; i++) if (rgba[i * 4 + 3] > 8) { const k = rateKeys.get(rgba[i * 4] << 16 | rgba[i * 4 + 1] << 8 | rgba[i * 4 + 2]); if (k) out[i] = RATES[k - 1]; } return out; };
   const MIDS = [0].concat(COLOURS.map((c, i) => (STEPS[i] + STEPS[i + 1]) / 2));
   const colourOf = mm => { if (mm < STEPS[0]) return null; let i = 0; while (i < COLOURS.length - 1 && mm >= STEPS[i + 1]) i++; return COLOURS[i]; };
   // Radars whose picture includes the place, closest first. The top and bottom strips of a picture are captions.
@@ -339,6 +340,30 @@
     if (span) return { mm, lo, hi, end: to, radar: live, map };
     return { mm: Math.max(mm, hour), lo: Math.max(lo, last[0]), hi: Math.max(hi, last[1]), end, radar: live, map };
   }
+  // ---- rain the live radar has seen at the spot ----
+  // Average mm per hour in the 3 x 3 km around the middle of a w x w cut of a rain rate picture
+  function rateAt(rgba, w) {
+    let sum = 0, n = 0; const m = w >> 1;
+    for (let y = m - 1; y <= m + 1; y++) for (let x = m - 1; x <= m + 1; x++) { const i = (y * w + x) * 4, k = rgba[i + 3] < 9 ? 0 : rateKeys.get(rgba[i] << 16 | rgba[i + 1] << 8 | rgba[i + 2]); if (k === undefined) continue; sum += k ? RATES[k - 1] : 0; n++; }
+    return n ? sum / n : null;
+  }
+  // rates = [[t, mm an hour]] from the loop. Each picture stands for the time until the next, at most 10 minutes.
+  const loopRain = rates => rates.map(([t, v], i) => ({ a: t, b: i + 1 < rates.length ? Math.min(rates[i + 1][0], t + H / 6) : t + H / 12, mm: v }))
+    .map(x => ({ a: x.a, b: x.b, mm: x.mm * (x.b - x.a) / H }));
+  // Rain to add to any total that runs up to now. The hourly rainfall picture comes out late and drops light or brand new
+  // rain, and a dry gauge says little about a shower a few km away, so what the live radar saw overhead has to count.
+  // It's weighed against gauges as if it were one 3 km away, or further for a distant radar.
+  function liveExtra(radar, gauges, loop) {
+    if (!loop || loop.rates.length < 2) return 0;
+    const all = loopRain(loop.rates), sum = l => l.reduce((n, x) => n + x.mm, 0), b = radar && radar.hour;
+    if (b && b.bin) return sum(all.filter(x => x.a >= b.t - 60e3)); // the picture has the rain, so add only what fell since
+    const from = all[0].a, to = all[all.length - 1].b, g = gauges.map(x => ({ km: x.km, v: x.lastRain - from >= H / 4 ? rainIn(x.rain, from, Math.min(to, x.lastRain)) : null }));
+    const mm = blend(g.concat({ km: Math.max(3, loop.km / 25), v: sum(all) }));
+    return Math.max(0, mm - (b ? 0 : blend(g) || 0));
+  }
+  // Rain between two times in the live radar's hour ahead at the spot; 0 if it has nothing to say
+  const radarSoon = (loop, a, b) => ((loop && loop.next) || []).reduce((n, x) => n + x.mm * Math.max(0, Math.min(x.b, b) - Math.max(x.a, a)) / (x.b - x.a), 0);
+
   // Temperature at the spot: each gauge's reading, shifted by the difference a weather model gives between the
   // gauge and the spot (height, distance from the sea), then blended. model[0] is the spot, model[i+1] is gauge i.
   function spotTemps(gauges, model) {
@@ -475,16 +500,17 @@
     const mins = (z.t - a.t) / 60e3, m = motion(a.map, z.map, Math.min(40, Math.ceil(mins * 0.9))), any = z.map.some(v => v > 1);
     if (!any) return { t: z.t, at: null, heavy: false, speed: 0, dry: true };
     if (!m || m.fit < 0.35) return null;
-    const mid = CELLS / 2, speed = Math.hypot(m.dx, m.dy) * 2 / mins * 60; let at = null, heavy = false;
+    const mid = CELLS / 2, speed = Math.hypot(m.dx, m.dy) * 2 / mins * 60, next = []; let at = null, heavy = false;
     for (let k = 0; k <= ahead; k += 5) {
-      const cx = mid - m.dx * k / mins, cy = mid - m.dy * k / mins, r = 1 + 0.08 * Math.hypot(cx - mid, cy - mid); let n = 0, wet = 0, top = 0;
+      const cx = mid - m.dx * k / mins, cy = mid - m.dy * k / mins, r = 1 + 0.08 * Math.hypot(cx - mid, cy - mid); let n = 0, wet = 0, top = 0, mm = 0;
       for (let y = Math.ceil(cy - r); y <= cy + r; y++) for (let x = Math.ceil(cx - r); x <= cx + r; x++) {
         if (x < 0 || y < 0 || x >= CELLS || y >= CELLS || (x - cx) ** 2 + (y - cy) ** 2 > r * r) continue;
-        const v = z.map[y * CELLS + x]; n++; if (v > 1) wet++; if (v > top) top = v;
+        const v = z.map[y * CELLS + x]; n++; mm += v ? RATES[v - 1] : 0; if (v > 1) wet++; if (v > top) top = v;
       }
+      if (k < 60) next.push({ a: z.t + k * 60e3, b: z.t + (k + 5) * 60e3, mm: n ? mm / n / 12 : 0 });
       if (n && wet / n >= 0.4) { if (at === null) at = z.t + k * 60e3; if (z.t + k * 60e3 - at <= 20 * 60e3 && top >= 9) heavy = true; }
     }
-    return { t: z.t, at, heavy, speed, dry: false };
+    return { t: z.t, at, heavy, speed, dry: false, next };
   }
 
   // ---- storms and bad weather in the forecasts ----
@@ -601,6 +627,6 @@
   const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
 
   g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, radarsFar, pixel, readBin, readRate, meanRate, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
-    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, share, unpixel, gridArea, between, allBins, MIDS, STEPS, COLOURS, RATE_COLOURS, colourOf, inPicture, radarsAt, rainMap, motion, arrival, parseStorms, metStorms, stormClock, parseAir, parseMetAir, sunHeight, drying, dryAt, rainRisk, washing, mm };
+    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, share, unpixel, gridArea, between, allBins, allRates, MIDS, STEPS, COLOURS, RATE_COLOURS, colourOf, inPicture, radarsAt, rainMap, motion, arrival, parseStorms, metStorms, stormClock, parseAir, parseMetAir, sunHeight, drying, dryAt, rainRisk, washing, rateAt, loopRain, liveExtra, radarSoon, mm };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);

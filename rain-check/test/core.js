@@ -109,4 +109,13 @@ const flat = v => [[0, v], [10 * H, v]]; near(C.spotTemps([{ km: 5, temps: [[H, 
   near(C.between([0, 10, 20, 30], 2, 2, 0.5, 0.5), 15); assert.equal(C.colourOf(0.1), null); assert.deepEqual(C.colourOf(3), C.COLOURS[1]); assert.deepEqual(C.colourOf(900), C.COLOURS[15]);
   assert.equal(C.allBins(new Uint8ClampedArray([127, 178, 255, 255, 0, 0, 0, 255, 127, 178, 255, 0])).join(), '4,0,0');
   assert.equal(C.share([], null, 0, 24 * H, 0, 6 * H), 0.25); assert.equal(C.share([], (a, b) => b - a > 7 * H ? 4 : 3, 0, 24 * H, 0, 6 * H), 0.75); assert.equal(C.share([], null, 0, H, 0, H), 1); }
+// rain the live radar has seen, but the hourly picture and the gauges haven't
+{ const t0 = Date.UTC(2026, 11, 28, 9), M = 60e3, loop = (v, km = 10) => ({ t: t0, km, rates: Array.from({ length: 7 }, (_, i) => [t0 - (30 - i * 5) * M, v]) });
+  const dry = km => ({ km, lastRain: t0, rain: [{ a: t0 - 24 * H, b: t0, mm: 0 }] }), B = bin => ({ hour: { t: t0 - 5 * M, bin }, km: 10 });
+  near(C.loopRain(loop(6).rates).reduce((n, x) => n + x.mm, 0), 3.5); near(C.liveExtra(B(0), [], loop(6)), 3.5);
+  const x = C.liveExtra(B(0), [dry(10)], loop(6)); assert(x > 2 && x < 3.5, 'a dry gauge 10 km off only trims it: ' + x); assert(C.liveExtra(B(0), [dry(0.5)], loop(6)) < 0.5, 'a dry gauge at the spot wins');
+  assert(C.liveExtra(null, [dry(10)], loop(6)) > 2); assert(C.liveExtra(null, [dry(10)], loop(6, 200)) < C.liveExtra(null, [dry(10)], loop(6)));
+  near(C.liveExtra(B(3), [], loop(6)), 1); assert.equal(C.liveExtra(B(0), [dry(10)], loop(0)), 0); assert.equal(C.liveExtra(B(0), [], null), 0);
+  near(C.radarSoon({ next: [{ a: t0, b: t0 + H / 2, mm: 3 }] }, t0 + H / 4, t0 + H), 1.5); assert.equal(C.radarSoon(null, t0, t0 + H), 0);
+  const px = new Uint8ClampedArray(256 * 256 * 4); assert.equal(C.rateAt(px, 256), 0); for (let y = 127; y < 130; y++) for (let x = 127; x < 130; x++) px.set([...C.RATE_COLOURS[2], 255], (y * 256 + x) * 4); near(C.rateAt(px, 256), 1.5); near(C.allRates(px)[128 * 256 + 128], 1.5); }
 console.log('all passed');

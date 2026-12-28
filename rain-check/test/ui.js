@@ -1,4 +1,4 @@
-// Drives the real screens with made-up weather in the services' formats. Run: node test/ui.js <folder for screenshots>
+// Drives the real screens with made-up weather in the services' formats. Run: node test/ui.js <folder for screenshots> [light or dark]
 const { chromium } = require('playwright'), path = require('path'), assert = require('assert'), H = 3600e3;
 const out = process.argv[2] || '.', NOW = Date.UTC(2026, 11, 27, 7, 40), off = 10 * H;
 const truth = t => { const h = new Date(t + off).getUTCHours(), d = Math.floor((t + off) / (24 * H)); return [h >= 14 && h <= 17 && d % 2 === 0 ? [2, 8.4, 3, .6][h - 14] : 0, 24 + 6 * Math.sin((h - 9) / 24 * 2 * Math.PI)]; };
@@ -12,8 +12,8 @@ function answer(u) {
   const q = u.searchParams;
   if (u.pathname.includes('.loop.shtml')) { if (mode === 'noradar') throw new Error('HTTP 503'); if (mode === 'far') { if (!/IDR502/.test(u.pathname)) throw new Error('HTTP 404'); return Array.from({ length: 7 }, (_, i) => `theImageNames[${i}] = "/radar/IDR502.T.${st(NOW - (40 - i * 5) * 60e3).slice(0, 12)}.png";`).join('\n'); } const wide = u.pathname.match(/IDR66([123])/); if (wide) return Array.from({ length: 7 }, (_, i) => `theImageNames[${i}] = "/radar/IDR66${wide[1]}.T.${st(NOW - (33 - i * 5) * 60e3).slice(0, 12)}.png";`).join('\n'); const k = u.pathname.match(/IDR66([BCD])/); if (!k) throw new Error('HTTP 404'); const end = { B: NOW - 5 * 60e3, C: NOW - 40 * 60e3, D: Date.UTC(2026, 11, 26, 23) }[k[1]], step = { B: 5 * 60e3, C: H, D: 24 * H }[k[1]]; return Array.from({ length: 7 }, (_, i) => `theImageNames[${i}] = "/radar/IDR66${k[1]}.T.${st(end - (6 - i) * step).slice(0, 12)}.png";`).join('\n'); }
   if (u.pathname.endsWith('.grid.Z')) { maps.push(u.pathname.slice(-24, -16)); return map; }
-  if (/IDR66[123]\.T/.test(u.pathname)) return storms[u.pathname.slice(-8, -4)];
-  if (u.pathname.startsWith('/radar/')) return pictures[mode === 'far' ? 'R' : u.pathname[12]];
+  if (/IDR66[123]\.T/.test(u.pathname)) return mode === 'now' ? pictures.R : storms[u.pathname.slice(-8, -4)];
+  if (u.pathname.startsWith('/radar/')) return pictures[mode === 'far' ? 'R' : mode === 'now' && u.pathname[12] === 'B' ? 'E' : u.pathname[12]];
   if ((q.get('hourly') || '') === 'precipitation') { grids++; const n = q.get('latitude').split(',').length; assert.equal(n, 121); const T = []; for (let t = Math.floor(NOW / H) * H - 24 * H; t < NOW + 8 * 24 * H; t += H) T.push(t / 1000); return Array.from({ length: n }, (_, i) => ({ hourly: { time: T, precipitation: T.map(() => i % 11 > 5 ? 2 : 0) } })); }
   if (q.get('latitude') && q.get('latitude').includes(',')) return q.get('latitude').split(',').map(() => ({ hourly: { time: [NOW / 1000 - 80 * 3600, NOW / 1000 + 7200], temperature_2m: [25, 25] } }));
   if ((q.get('hourly') || '').includes('humidity')) { if (mode === 'noair') throw new Error('HTTP 429'); const T = []; for (let t = Math.floor((NOW + off) / (24 * H)) * 24 * H - off; T.length < 96; t += H) T.push(t); const day = t => Math.max(0, Math.sin((new Date(t + off).getUTCHours() - 6) / 12 * Math.PI)); return { hourly: { time: T.map(t => t / 1000), temperature_2m: T.map(t => truth(t)[1]), relative_humidity_2m: T.map(t => 80 - 30 * day(t)), wind_speed_10m: T.map(() => 3), shortwave_radiation: T.map(t => 800 * day(t)) } }; }
@@ -36,9 +36,9 @@ function answer(u) {
 }
 (async () => {
   const b = await chromium.launch(), art = await b.newPage();
-  for (const [k, c] of [['B', 'rgb(127,254,255)'], ['C', 'rgb(127,178,255)'], ['D', 'rgb(127,254,255)'], ['R', 'rgb(120,120,255)']]) pictures[k] = await art.evaluate(c => { const e = document.createElement('canvas'); e.width = e.height = 512; const g = e.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 512, 512); return e.toDataURL().split(',')[1]; }, c);
+  for (const [k, c] of [['B', 'rgb(127,254,255)'], ['C', 'rgb(127,178,255)'], ['D', 'rgb(127,254,255)'], ['R', 'rgb(120,120,255)'], ['E', 'rgba(0,0,0,0)']]) pictures[k] = await art.evaluate(c => { const e = document.createElement('canvas'); e.width = e.height = 512; const g = e.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, 512, 512); return e.toDataURL().split(',')[1]; }, c);
   for (let i = 0; i < 7; i++) storms[st(NOW - (33 - i * 5) * 60e3).slice(8, 12)] = await art.evaluate(i => { const e = document.createElement('canvas'); e.width = e.height = 512; const g = e.getContext('2d'); for (let y = 0; y < 40; y += 4) for (let x = 0; x < 40; x += 4) { g.fillStyle = (x + y) % 3 ? 'rgb(255,200,0)' : 'rgb(20,20,255)'; g.fillRect(140 + i * 5 + x, 208 + y, 4, 4); } return e.toDataURL().split(',')[1]; }, i);
-  for (const [name, scheme] of [['light', 'light'], ['dark', 'dark']]) {
+  for (const [name, scheme] of [['light', 'light'], ['dark', 'dark']].filter(x => !process.argv[3] || x[0] === process.argv[3])) {
     mode = 'ok';
     const p = await b.newPage({ viewport: { width: 390, height: 800 }, colorScheme: scheme }), errs = [];
     p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
@@ -103,7 +103,10 @@ function answer(u) {
     await p.screenshot({ path: `${out}/${name}-3.png` });
     mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
     mode = 'noradar'; await p.click('#refresh'); await p.waitForTimeout(500); assert.match(await T('#pastSub'), /Worked out for your spot from the rain gauges around you, .*No rain radar reaches here/);
-    mode = 'far'; await p.click('#pastSeg [data-h="1"]'); await p.click('#refresh'); await p.waitForTimeout(700); assert.match(await T('#pastSub'), /gauges around you and the closest rain radar, .*see your spot is \d+ km away.*about 1\.5 mm an hour/); console.log(await T('#pastBig'), await T('#pastSub')); mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500);
+    mode = 'far'; await p.click('#pastSeg [data-h="1"]'); await p.click('#refresh'); await p.waitForTimeout(700); assert.match(await T('#pastSub'), /gauges around you, .*see your spot is \d+ km away.*about 1\.5 mm an hour/); console.log(await T('#pastBig'), await T('#pastSub')); 
+    assert(!await p.isVisible('#nowMsg') || mode === 'far'); mode = 'now'; await p.click('#refresh'); await p.waitForTimeout(900); assert.match(await T('#nowMsg'), /^Raining now, light, about 1\.5 mm an hour\.$/); assert.match(await T('#pastSub'), /live radar has seen rain over your spot that the Bureau's hourly/); assert(parseFloat((await T('#pastBig')).replace('under ', '')) > 0); console.log('now', await T('#pastBig'), await T('#pastSub'), '|', await T('#nextBig'), await T('#nextSub'));
+    await p.locator('#nowMsg').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/${name}-now.png` });
+    mode = 'ok'; await p.click('#refresh'); await p.waitForTimeout(500); assert(!await p.isVisible('#nowMsg'));
     mode = 'down'; await p.click('#refresh'); await p.waitForTimeout(400); assert.match(await T('#msg'), /These numbers are from/); assert.match(await T('#pastSub'), /At your spot/);
     assert.deepEqual(errs, []); await p.close();
   }
