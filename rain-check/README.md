@@ -9,6 +9,8 @@ A small, ad-free Android weather app: how much it rained, how much it will rain,
 - Rain expected in the next 1 hour, 8 hours or any time up to 7 days.
 - Rain between two days, from 30 days ago to 7 days ahead, day by day. Days run from midnight to midnight.
 - Temperature now, today's low and high so far, and what's still to come, with a chart of 24 hours either side of now. Rain has the same chart.
+- Live rain radar with the last half hour playing, zooming out from your area to 512 km around the radar.
+- Rain maps for the times you choose: what fell, what's forecast, and the days between two dates. Play steps through them.
 - Storm clock: countdowns to the first rain, the first storm and the first bad weather in the next 3 days.
 - Will my washing dry if I hang it now: yes, maybe or no, when it should be dry, and when to get it off the line before rain.
 - Compares up to 11 sources on their own page, the local forecast first and the rest by accuracy. Tap any number for the details behind it.
@@ -16,6 +18,9 @@ A small, ad-free Android weather app: how much it rained, how much it will rain,
 
 ## How rain at your spot is worked out
 The Bureau's rainfall radar pictures give a range, such as 1 to 5 mm, for the square you're in. The app blends the gauges around you, closer ones counting for more, to pick a value inside that range, and uses their timing when the window covers part of a day. The legend labels only some of the range steps; the ones between are estimates checked against gauge totals. The radar pictures go back 7 days. Older days come from the Bureau's daily rainfall map (5 km squares), about 3 MB the first time you look back 30 days at a place. These pictures come from 31 radars, each covering a 256 km square; the closest one that includes your spot is used, however far off. Where none does, the app finds the closest of 65 radars that can still see your spot (up to about 256 km north, south, east or west) and reads how hard it has been raining there over the last half hour. That's a rougher guide, with rates estimated from the legend colours, so it only helps with the last hour and counts like a gauge 20 km away. Where no radar reaches at all, the blended gauges are used alone. Temperature blends the stations around you, adjusted for the difference a weather model gives between each station and your spot.
+
+## How the maps work
+`app/assets/maps.js` draws them on the Bureau's own radar backgrounds, for the closest radar. Past maps add up the Bureau's rainfall pictures (last hour, since 9 am, and each 24 hours to 9 am for 7 days), then its daily rainfall map (5 km squares) for older days. The pictures give a range, so the map uses the middle of it. A day that's only partly inside the chosen time is scaled by when the rain fell at your spot, and the caption says "partly estimated". Where there's no rainfall radar, a weather model fills in rain since 9 am. Forecast maps use one model, the best scored here, on 121 points about 25 km apart. Each map loads only when you scroll near it.
 
 ## How the storm clock works
 Up to an hour ahead, it follows the rain on the closest radar's last half hour of pictures and works out when it lands on you. Tested on 39 radars on one quiet night, 11 of 15 "rain is coming" calls were right, to within about 5 minutes on average. It missed about three quarters of new rain, because showers often form on the spot.
@@ -35,7 +40,7 @@ Each source's forecast from a day earlier is compared with what the nearest gaug
 The Bureau's official forecast comes from its daily town forecasts, for the nearest of 656 towns. It gives one range a day, so the app uses the middle, and the other sources decide which hours it falls in. `app/assets/places.js` lists the towns; their coordinates were looked up by name with Open-Meteo's place search and the Bureau's station list.
 
 ## How it's built
-- `app/assets/core.js` has the weather maths, `app.js` the screens. `app/src/` is a thin Java wrapper for location, downloads and updates.
+- `app/assets/core.js` has the weather maths, `app.js` the screens, `maps.js` the radar and maps. `app/src/` is a thin Java wrapper for location, downloads and updates.
 - `tools/build.sh` builds the APK without the Android SDK. The signing key is not in this repo.
 - `node test/core.js` checks the maths. `node test/ui.js <folder>` drives the screens with made-up weather (needs Playwright).
 

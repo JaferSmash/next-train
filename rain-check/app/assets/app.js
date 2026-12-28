@@ -72,7 +72,7 @@
         return draw();
       }
       N.sources.filter(s => s.daily).forEach(s => C.shape(s, N.sources));
-      N.at = T; learn(N, T); D = N; say(''); put('last', D); draw(); fill();
+      N.at = T; learn(N, T); D = N; say(''); put('last', D); fill(); draw(); // fill first, so the maps wait for it instead of fetching the same days
     });
   }
 
@@ -120,7 +120,7 @@
     let err = new Error('no rainfall picture here');
     for (const r of C.radarsNear(p.lat, p.lon).slice(0, 4)) {
       const [x, y] = C.pixel(r, p.lat, p.lon), list = k => pictureList(r.id, k);
-      const read = async i => i ? { t: i.t, bin: C.readBin(await square(await fetchText('https://reg.bom.gov.au' + i.path, true), x, y)) } : null;
+      const read = async i => i ? { t: i.t, bin: C.readBin(await square(await fetchText('https://reg.bom.gov.au' + i.path, true).then(b => { maps.keep(i.path, b); return b; }), x, y)) } : null;
       try {
         const [b, c, d] = await Promise.all([list('B'), list('C'), list('D')]);
         const [hour, since, ...days] = await Promise.all([read(b[b.length - 1]), read(c[c.length - 1]).catch(() => null)].concat(d.slice(-7).map(i => read(i).catch(() => ({ t: i.t, bin: null })))));
@@ -152,7 +152,7 @@
       const [x, y] = C.pixel(r, p.lat, p.lon, 1);
       try {
         const l = (await pictureList(r.id, '2')).slice(-7);
-        const frames = (await Promise.all(l.map(async i => ({ t: i.t, map: C.rainMap(await square(await fetchText('https://reg.bom.gov.au' + i.path, true), x, y, 128)) })).map(q => q.catch(() => null)))).filter(Boolean), last = frames[frames.length - 1];
+        const frames = (await Promise.all(l.map(async i => ({ t: i.t, map: C.rainMap(await square(await fetchText('https://reg.bom.gov.au' + i.path, true).then(b => { maps.keep(i.path, b); return b; }), x, y, 128)) })).map(q => q.catch(() => null)))).filter(Boolean), last = frames[frames.length - 1];
         if (last && now() - last.t < 25 * 60e3) return Object.assign({ radar: true }, C.arrival(frames) || { t: last.t, lost: true });
         err = new Error('out of date');
       } catch (e) { err = e; }
@@ -170,6 +170,10 @@
 
   // Older days come from the Bureau's daily rainfall map, one file a day. Days over a week old no longer change, so they're kept.
   const nineAm = t => { const n = dayStart(t) + 9 * H; return n > t ? n - 24 * H : n; };
+  async function dayFile(t) {
+    const day = fmt(t, { year: 'numeric' }) + fmt(t, { month: '2-digit' }) + fmt(t, { day: '2-digit' });
+    return Uint8Array.from(atob(await fetchText('https://reg.bom.gov.au/web03/ncc/www/awap/rainfall/totals/daily/grid/0.05/history/nat/' + day + day + '.grid.Z', true)), c => c.charCodeAt(0));
+  }
   let filling = null, left = 0;
   async function fill() {
     const d = D; if (!d || !d.at || !long() || filling === d || !C.states(d.place.lat, d.place.lon).length) return;
@@ -182,9 +186,7 @@
     filling = d; left = need.length; draw();
     const one = async t => {
       d.tried[t] = 1;
-      const day = fmt(t, { year: 'numeric' }) + fmt(t, { month: '2-digit' }) + fmt(t, { day: '2-digit' });
-      const b = atob(await fetchText('https://reg.bom.gov.au/web03/ncc/www/awap/rainfall/totals/daily/grid/0.05/history/nat/' + day + day + '.grid.Z', true));
-      const v = C.gridRain(Uint8Array.from(b, c => c.charCodeAt(0)), p.lat, p.lon);
+      const b = await dayFile(t), v = C.gridRain(b, p.lat, p.lon); maps.keepDay(p, t, b);
       if (v !== null) { d.grid[t] = v; if (now() - t > 7 * 24 * H) kept[t] = v; }
     };
     await Promise.all([0, 1, 2, 3].map(async () => { while (need.length && D === d) { await one(need.shift()).catch(() => { }); left--; if (D === d) draw(); } }));
@@ -302,7 +304,7 @@
         (cs ? `<div class="small">Highest chance in any hour: ${Math.round(cs.c)}%${cs.x === s ? '' : ' (' + esc(cs.x.name) + ')'}</div>` : '');
     }
 
-    days(T, src); heat(T, src); wash(T, src); storm(T, src); ranks(T, src, est, fc, P, N);
+    days(T, src); heat(T, src); wash(T, src); storm(T, src); rainMaps(src, P, N); ranks(T, src, est, fc, P, N);
   }
 
   // A model's rain between two times, used only to tell when in a day the measured rain fell
@@ -444,6 +446,17 @@
     show('tempList', !cs.length ? '' : list('Temperature', r => deg(r.c)));
   }
 
+  // ---- rain radar and maps ----
+  const maps = window.rainMaps = window.RainMaps({ fetchText, now, get, put, clock, nineAm: t => nineAm(t), dayFile: t => dayFile(t), hrs, day: t => fmt(t, { weekday: 'short', day: 'numeric', month: 'short' }), rainRadar: () => D && D.radar && D.radar.id });
+  // The forecast map comes from one model: the best scored of the eight here
+  const mapModel = src => (src.find(s => C.MODELS.some(m => m[0] === s.id)) || { id: 'ecmwf_ifs025', name: 'ECMWF' });
+  function rainMaps(src, P, N) {
+    const m = mapModel(src); $('mapNote').textContent = N ? `The map is ${m.name}'s forecast, so it won't always match the number.` : '';
+    if (!D.at || pending || longer || filling === D) return;
+    const r = S.range, list = []; if (r) for (let n = dayNo(r[0]); n <= dayNo(r[1]); n++) list.push([midnight(keyOf(n)), midnight(keyOf(n + 1))]);
+    maps.update({ place: D.place, P, N, range: r ? rangeTimes() : null, dayList: list, model: m.id, gauges: D.gauges, timing, ready: D.at });
+  }
+
   // ---- storm clock ----
   // Forecasts are hourly, so the countdown runs in minutes, not seconds
   const until = ms => { const m = Math.max(0, Math.round(ms / 60e3)); return m < 60 ? m + ' min' : m < 48 * 60 ? Math.floor(m / 60) + ' h ' + m % 60 + ' min' : Math.floor(m / 1440) + ' days ' + Math.floor(m % 1440 / 60) + ' h'; };
@@ -472,7 +485,7 @@
   let looked = 0;
   setInterval(() => {
     if (document.hidden || !D || !D.at || pending || infoOpen()) return;
-    storm(now(), D.sources);
+    storm(now(), D.sources); maps.live();
     const d = D; if (now() - looked < 5 * 60e3 || now() - d.at < 5 * 60e3 || !C.states(d.place.lat, d.place.lon).length || !loopRadars(d.place).length) return;
     looked = now(); radarLoop(d.place).then(r => { if (D === d) { d.path = r; storm(now(), d.sources); wash(now(), d.sources); } }, () => { });
   }, 20e3);
