@@ -26,7 +26,7 @@ function answer(u) {
     const eve = Date.UTC(2026, 11, 27, 6, 40);
 
     await at(eve, 23.5); // warm evening
-    assert.equal(await T('#wear'), 'Short pyjamas'); assert.equal(await T('#when'), 'For bed at 7 pm'); assert.deepEqual(await p.locator('.opt b').allInnerTexts(), ['Nappy and singlet', 'Nappy and a 0.2 tog sleep suit or bag', 'Short-sleeve bodysuit and a 0.2 tog sleep suit or bag']); assert.match(await T('#warn'), /really 27° or warmer: just a nappy/); await flat();
+    assert.equal(await T('#wear'), 'Short pyjamas'); assert.equal(await T('#when'), 'For bed at 7 pm'); assert.deepEqual(await p.locator('.opt b').allInnerTexts(), ['Nappy and singlet', 'Nappy and singlet under a light muslin wrap', 'Nappy and a 0.2 tog sleep suit or bag', 'Short-sleeve bodysuit and a 0.2 tog sleep suit or bag']); assert.match(await T('#warn'), /really 27° or warmer: just a nappy/); await flat();
     await p.screenshot({ path: `${dir}/${scheme}-main.png`, fullPage: true });
     await p.click('[data-open=infoPage]'); assert.equal(await p.locator('#ladder tr.on').count(), 1); await flat(); await p.screenshot({ path: `${dir}/${scheme}-info.png` }); assert.equal(await p.evaluate(() => onBack()), true); assert.equal(await p.evaluate(() => onBack()), false);
 
@@ -39,7 +39,13 @@ function answer(u) {
     // aircon and bedtime
     await p.click('[data-m=ac]'); await p.click('#acStep [data-d="-1"]'); await p.click('#bedStep [data-d="1"]'); await p.click('#roomPage [data-close]');
     assert.equal(await T('#wear'), 'Long-sleeve pyjamas'); assert.equal(await T('#when'), 'For bed at 7:30 pm'); assert(!await p.isVisible('#later')); assert(!await p.isVisible('#warn'));
-    await p.evaluate(() => { const s = JSON.parse(localStorage.settings); s.aircon = false; s.bed = 1140; localStorage.settings = JSON.stringify(s); });
+    // aircon off at 9:30, on a night that's warm without it
+    await p.click('#airBtn'); await p.click('[data-u=off]'); assert.equal(await T('#offStep b'), '9:30 pm'); await p.screenshot({ path: `${dir}/${scheme}-setup.png`, fullPage: true });
+    await p.click('#ages [data-a="2"]'); await p.click('#roomPage [data-close]'); assert.match(await T('#airBtn'), /Aircon 23°, off 9:30 pm/); assert.match(await T('#ageBtn'), /1 to 2 years/);
+    await at(eve + 24 * H, 30); assert.equal(await T('#wear'), 'Just a nappy'); assert.match(await T('#rise'), /starts at 23° but could reach 28° after the aircon goes off/); assert.match(await T('#rows'), /Undies/); assert(!/wrap/.test(await T('#rows'))); await flat(); await p.screenshot({ path: `${dir}/${scheme}-off.png`, fullPage: true });
+    await at(Date.UTC(2026, 11, 28, 16, 10), 30); assert(!await p.isVisible('#rise')); assert.match(await T('#temps'), /Room now\s+(2[89]|3\d)°/); // 2:10 am, long after it went off
+    await at(eve + 24 * H, 23.5); await p.click('#ageBtn'); await p.click('#ages [data-a="0"]'); await p.click('#mode [data-m=open]'); await p.click('#roomPage [data-close]'); assert.equal(await T('#wear'), 'Short-sleeve bodysuit'); assert.match(await T('#rows'), /under a light muslin wrap/); assert.match(await T('#ageTip2'), /first signs of rolling/); await flat(); await p.screenshot({ path: `${dir}/${scheme}-newborn.png`, fullPage: true });
+    await p.evaluate(() => { const s = JSON.parse(localStorage.settings); s.age = null; s.off = null; s.aircon = false; s.bed = 1140; localStorage.settings = JSON.stringify(s); });
 
     // after bedtime, before dawn, cold, and with the main forecast down
     await at(Date.UTC(2026, 11, 27, 16, 10), 23.5); assert.equal(await T('#when'), 'For the rest of tonight');

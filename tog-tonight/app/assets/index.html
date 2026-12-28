@@ -30,8 +30,9 @@ h2{font-size:18px;margin:0 0 8px}h3{font-size:16px;margin:24px 0 6px}
 .opt{display:flex;align-items:center;gap:14px;padding:8px 0;border-top:1px solid var(--line)}.opt svg{width:52px;flex:none}
 .any{margin-bottom:8px}
 .row{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
-#later,#warn{margin-top:4px;padding:12px 14px;border-radius:10px;background:var(--card)}#later{margin-top:10px}
+#later,#warn,#rise{margin-top:4px;padding:12px 14px;border-radius:10px;background:var(--card)}#later,#rise+#warn{margin-top:10px}
 .temps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
+.temps.four{grid-template-columns:1fr 1fr}
 .temps b{display:block;font-size:26px;line-height:1.2}
 .wide{width:100%}.gap{margin-top:12px}
 .chartTitle{font-weight:700;margin:6px 0 4px}
@@ -52,6 +53,8 @@ th,td{text-align:left;padding:8px 8px 8px 0;border-top:1px solid var(--line);ver
 .hit{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:10px 0;font-weight:400}.hit b{display:block}
 .seg{display:flex;gap:8px}.seg button{flex:1;padding:6px}.seg button.on{background:var(--btn);border-color:var(--btn);color:#fff}
 .step{display:flex;align-items:center;gap:10px;margin:10px 0}.step b{flex:1;text-align:center;font-size:26px}.step button{width:64px;font-size:24px;padding:0}
+.set{display:flex;gap:8px;padding:0 16px 12px}.set button{flex:1;text-align:left;padding:6px 12px;line-height:1.3}.set .small{display:block;font-weight:400}
+#ages{display:grid;grid-template-columns:1fr 1fr;gap:8px}#ages .on{background:var(--btn);border-color:var(--btn);color:#fff}
 ul{padding-left:20px;margin:8px 0}li{margin:6px 0}
 </style>
 </head>
@@ -63,9 +66,11 @@ ul{padding-left:20px;margin:8px 0}li{margin:6px 0}
 <div id="upd" hidden><span id="updTxt"></span><button class="primary" id="updGo">Update</button></div>
 <div id="msg" role="status" hidden></div>
 <main id="main" hidden>
+<div class="set"><button data-open="roomPage" id="ageBtn"></button><button data-open="roomPage" id="airBtn"></button></div>
 <section>
   <div id="hero"><div id="pic"></div><div><div class="small" id="when"></div><h1 id="wear"></h1><div class="small" id="more"></div></div></div>
   <div id="rows"></div>
+  <div id="rise" hidden></div>
   <div id="warn"></div>
   <div id="later" hidden></div>
 </section>
@@ -80,6 +85,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:6px 0}
   <h2>When you check on them</h2>
   <div>Feel their tummy or back. Warm is right. Hot, sweaty or clammy means take a layer off. Cool means add one. Cool hands and feet are normal.</div>
   <div class="gap">Nothing on their head, and no loose bedding near a baby.</div>
+  <div class="gap" id="ageTip2" hidden></div>
   <button class="wide gap" data-open="infoPage">Every temperature, and where this comes from</button>
 </section>
 </main>
@@ -90,11 +96,14 @@ ul{padding-left:20px;margin:8px 0}li{margin:6px 0}
   <div id="hits"></div>
 </div></div>
 <div id="roomPage" class="page"><div class="in">
-  <div class="top"><h2>The bedroom</h2><button data-close>Done</button></div>
+  <div class="top"><h2>Your setup</h2><button data-close>Done</button></div>
+  <h3>Age</h3><div id="ages"></div><div class="small gap" id="ageTip"></div>
   <h3>Bedtime</h3><div class="step" id="bedStep"></div>
   <h3>Overnight the room has</h3>
   <div class="seg" id="mode"><button data-m="open">Windows or a fan</button><button data-m="ac">Aircon or heater</button></div>
-  <div id="acBox"><h3>It keeps the room at</h3><div class="step" id="acStep"></div><div class="small">Use what a thermometer near the cot says if you can. It can differ from the number on the remote.</div></div>
+  <div id="acBox"><h3>It keeps the room at</h3><div class="step" id="acStep"></div><div class="small">Use what a thermometer near the cot says if you can. It can differ from the number on the remote.</div>
+    <h3>It stays on</h3><div class="seg" id="until"><button data-u="all">All night</button><button data-u="off">Until a set time</button></div>
+    <div id="offBox"><h3>It goes off at</h3><div class="step" id="offStep"></div><div class="small">The app then lets the room drift back to its usual temperature, and dresses for the warmer part.</div></div></div>
   <div id="readBox"><h3>What does a room thermometer say now?</h3>
     <div class="step" id="readStep"></div><button class="primary wide" id="readSave"></button>
     <div class="small gap">Without a reading, the room is guessed from the weather outside. Each reading teaches the app how warm this room runs.</div>
@@ -116,7 +125,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:6px 0}
   <h3>How the room is worked out</h3>
   <div id="how"></div>
   <h3>Where it comes from</h3>
-  <p class="small">Safe sleep: Red Nose Australia, raisingchildren.net.au, Pregnancy Birth and Baby. Togs: ergoPouch, Love to Dream and Baby Bunting charts, with baby go and daynurseries.co.uk for above 27° and for 1.5 tog. Room: a Queensland University of Technology study of 77 Brisbane houses. Weather: Bureau of Meteorology, Open-Meteo.com (CC BY 4.0) and MET Norway. None of them is connected with this app, and it isn't medical advice.</p>
+  <p class="small">Safe sleep: Red Nose Australia, raisingchildren.net.au, Pregnancy Birth and Baby. Togs: ergoPouch (also for blankets from 2 years), Love to Dream and Baby Bunting charts, with baby go and daynurseries.co.uk for above 27° and for 1.5 tog. Room: a Queensland University of Technology study of 77 Brisbane houses. Weather: Bureau of Meteorology, Open-Meteo.com (CC BY 4.0) and MET Norway. None of them is connected with this app, and it isn't medical advice.</p>
 </div></div>
 <script src="core.js"></script>
 <script src="places.js"></script>
