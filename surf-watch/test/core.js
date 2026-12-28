@@ -46,6 +46,19 @@ assert.deepEqual([2.4, 2.6, 7, 10, 10.6].map(C.uvWord), ['Low', 'Moderate', 'Hig
 const xml = '<area aac="A1" description="x"><forecast-period start-time-utc="2026-12-27T14:00:00Z" end-time-utc="2026-12-28T14:00:00Z"><text type="uv_alert">Sun protection 7:30am to 4:00pm, UV Index predicted to reach 14 [Extreme]</text><text type="forecast_winds">Northerly 15 to 20 knots.</text></forecast-period></area><area aac="A2"/>';
 const u = C.parseUv(xml, 'A1'); assert.deepEqual([u[0].max, u[0].start, u[0].end], [14, '7:30am', '4:00pm']); assert.deepEqual(C.parseUv(xml, 'ZZ'), []); assert.equal(C.parseCoast(xml, 'A1')[0].winds, 'Northerly 15 to 20 knots.');
 
+// rain and water
+const p2 = n => String(n).padStart(2, '0'), stamp = t => { const d = new Date(t); return d.getUTCFullYear() + p2(d.getUTCMonth() + 1) + p2(d.getUTCDate()) + p2(d.getUTCHours()) + p2(d.getUTCMinutes()) + '00'; };
+// 72 hours of half-hour readings with 2 mm an hour from 40 to 30 hours ago; the running total restarts after 9 am in Brisbane
+const gauge = (() => { const L = []; let c = 0; for (let t = T - 72 * H; t <= T; t += H / 2) { const loc = new Date(t + 10 * H); if (loc.getUTCHours() === 9 && loc.getUTCMinutes() === 30) c = 0; if (t > T - 40 * H && t <= T - 30 * H) c += 1; L.push({ name: 'G', aifstime_utc: stamp(t), aifstime_local: stamp(t + 10 * H), rain_trace: c.toFixed(1) }); } return C.parseGauge({ observations: { data: L.reverse() } }); })();
+near(C.rainBetween(gauge, [], T - 72 * H, T), 20, 1e-6); near(C.rainBetween(gauge, [], T - 24 * H, T), 0, 1e-6); near(C.rainBetween(gauge, [], T - 35 * H, T), 10, 1e-6);
+assert.equal(C.parseGauge({ observations: { data: [{ aifstime_utc: stamp(T), rain_trace: '-' }] } }), null); assert.equal(C.rainBetween(null, [], T - 24 * H, T), null); assert.equal(C.rainBetween(gauge, [], T, T + 24 * H), null);
+const model = Array.from({ length: 120 }, (_, i) => [T - 72 * H + i * H, T - 71 * H + i * H, 1]); near(C.rainBetween(null, model, T - 24 * H, T), 24, 1e-6); near(C.rainBetween(gauge, model, T - 12 * H, T + 12 * H), 12, 1e-6, 'measured, then forecast');
+const lv = (b, d, t, n) => C.water(b, d, t, n).level, creek = { kind: 'bay' }, mouth = { kind: '', river: true };
+assert.deepEqual([[0, 0], [9, 9], [12, 12], [30, 30], [0, 40], [0, 70]].map(r => lv(east, ...r)), [0, 0, 1, 2, 0, 1]); assert.deepEqual([[0, 5], [0, 10], [0, 25]].map(r => lv(creek, ...r)), [0, 1, 2]); assert.deepEqual([[0, 30], [21, 21]].map(r => lv(mouth, ...r)), [1, 2]);
+assert.equal(C.water(east, null, null), null); assert.equal(lv(east, 30, 30, { level: 0 }), 0); assert.equal(lv(east, 0, 0, { level: null, failed: true }), 1); assert.equal(lv(east, 0, 0, { level: null }), 0); assert.equal(lv(east, null, null, { level: 2 }), 2);
+const site = (f, r) => ({ geometry: { coordinates: [153.36, -29.44] }, properties: { siteName: 'Pippi Beach', pollutionForecast: f, pollutionForecastTimeStamp: '2026-12-28T02:30:00.1933333+00:00', latestResult: 'Good', latestResultRating: 4, latestResultObservationDate: '2026-12-14T11:00:00+11:00' } });
+assert.deepEqual(C.parseBeachwatch({ features: ['Unlikely', 'Possible', 'Likely', 'Forecast not available'].map(site) }).map(s => s.level), [0, 1, 2, null]); assert.equal(C.parseBeachwatch({ features: [site('Likely')] })[0].at, Date.parse('2026-12-28T02:30:00.193Z')); assert.deepEqual(C.parseBeachwatch({}), []);
+
 // drive times and warnings
 assert.deepEqual(C.parseDrive({ code: 'Ok', durations: [[0, 3000, null]] }, 2), [50, null]); assert.throws(() => C.parseDrive({ code: 'TooBig' }, 2));
 near(C.roughDrive(57), 56, 5); near(C.roughDrive(350), 300, 25);

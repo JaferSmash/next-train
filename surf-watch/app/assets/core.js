@@ -127,6 +127,44 @@
     return null;
   }
 
+  // ---- rain and how clean the water is likely to be ----
+  const stamp = s => Date.UTC(+s.slice(0, 4), s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12));
+  // A Bureau gauge gives a running total that restarts after 9 am local time. Turned into wet spells [from, to, mm], and the time it covers.
+  function parseGauge(j) {
+    const rows = ((j.observations || {}).data || []).filter(r => r.aifstime_utc && (r.aifstime_local || r.local_date_time_full)).map(r => ({ t: stamp(r.aifstime_utc), local: stamp(r.aifstime_local || r.local_date_time_full), c: num(r.rain_trace), name: r.name })).filter(r => r.c !== null).sort((a, b) => a.t - b.t);
+    if (rows.length < 20) return null;
+    const day = r => Math.floor((r.local - 9 * H - 1) / (24 * H)), wet = [];
+    for (let i = 1; i < rows.length; i++) { const p = rows[i - 1], r = rows[i], mm = day(r) === day(p) ? r.c - p.c : r.c; if (mm > 0) wet.push([p.t, r.t, Math.round(mm * 10) / 10]); }
+    return { name: rows[0].name, from: rows[0].t, to: rows[rows.length - 1].t, wet };
+  }
+  // Hourly forecast rain as [from, to, mm]
+  const parseRainOM = j => (j.hourly.precipitation || []).map((v, i) => [j.hourly.time[i] * 1000 - H, j.hourly.time[i] * 1000, num(v)]).filter(r => r[2] !== null);
+  const parseRainMet = j => j.properties.timeseries.map(x => { const t = Date.parse(x.time), a = x.data.next_1_hours, b = x.data.next_6_hours; return a ? [t, t + H, num(a.details.precipitation_amount)] : b ? [t, t + 6 * H, num(b.details.precipitation_amount)] : null; }).filter(r => r && r[2] !== null);
+  const sum = (L, a, b) => L.reduce((s, [p, q, mm]) => s + mm * Math.max(0, Math.min(b, q) - Math.max(a, p)) / (q - p), 0), covers = (L, a, b) => L.reduce((s, [p, q]) => s + Math.max(0, Math.min(b, q) - Math.max(a, p)), 0);
+  // Rain between two times: measured as far as the gauge goes, forecast for the rest. Null when too much of the time is unknown.
+  function rainBetween(gauge, model, a, b) {
+    model = model || [];
+    const g0 = gauge ? Math.max(a, gauge.from) : b, g1 = gauge ? Math.min(b, gauge.to) : b, some = gauge && g1 > g0;
+    if (!some) return covers(model, a, b) >= 0.8 * (b - a) ? sum(model, a, b) : null;
+    const known = g1 - g0 + covers(model, a, g0) + covers(model, g1, b);
+    return known >= 0.8 * (b - a) ? sum(gauge.wet, g0, g1) + sum(model, a, g0) + sum(model, g1, b) : null;
+  }
+  // 0 likely clean, 1 could be dirty, 2 likely dirty. Rain washes stormwater and sewage into the sea. Ocean beaches flush in about a day, bays and creeks in about three.
+  function water(b, day, three, nsw) {
+    let level = null, by = 'rain';
+    if (day !== null && three !== null) level = b.kind === 'bay' ? (three >= 20 ? 2 : three >= 8 ? 1 : 0) : day >= (b.river ? 20 : 25) ? 2 : day >= 10 || three >= (b.river ? 25 : 60) ? 1 : 0;
+    if (nsw && nsw.level !== null) { level = nsw.level; by = 'nsw'; }
+    if (nsw && nsw.failed && level !== 2) { level = 1; by = 'test'; }
+    return level === null ? null : { level, by, day, three };
+  }
+  // NSW Beachwatch: today's pollution forecast and the latest lab test at each swim site
+  function parseBeachwatch(j) {
+    return (j.features || []).map(f => {
+      const p = f.properties || {}, c = (f.geometry || {}).coordinates || [], w = String(p.pollutionForecast || '').toLowerCase();
+      return { name: p.siteName, lat: num(c[1]), lon: num(c[0]), level: /unlikely/.test(w) ? 0 : /possible/.test(w) ? 1 : /likely/.test(w) ? 2 : null, at: Date.parse(p.pollutionForecastTimeStamp) || 0, result: p.latestResult || '', stars: num(p.latestResultRating), tested: Date.parse(p.latestResultObservationDate) || 0 };
+    }).filter(s => s.name && s.lat !== null && s.lon !== null);
+  }
+
   // ---- UV: the Bureau's forecast maximum for the day, spread over it by the height of the sun. Clear sky, so cloud can only lower it. ----
   function sun(t, lat, lon) { // sine of the sun's height
     const d = t / 864e5 + 2440587.5 - 2451545, M = (357.529 + 0.98560028 * d) * R, q = 280.459 + 0.98564736 * d, L = (q + 1.915 * Math.sin(M) + 0.02 * Math.sin(2 * M)) * R, e = 23.439 * R;
@@ -149,6 +187,6 @@
   // Hazardous surf warnings current in a state
   const surfWarnings = xml => [...xml.matchAll(/<item>[\s\S]*?<title>([^<]*)<\/title>/g)].map(m => m[1].replace(/^\s*\d+\/\d+:\d+ \w+ /, '').trim()).filter(t => /surf/i.test(t) && !/cancel/i.test(t));
 
-  const api = { H, km, gap, compass, roughDrive, parseDrive, WAVES, parseWaves, nearest, reach, surf, swell, parseBuoys, buoyFix, parseWindOM, parseWindMet, forecastWind, windAt, windWord, parseStations, parseTides, tideAt, sun, uvAt, uvWord, parseUv, parseCoast, surfWarnings };
+  const api = { H, km, gap, compass, roughDrive, parseDrive, WAVES, parseWaves, nearest, reach, surf, swell, parseBuoys, buoyFix, parseWindOM, parseWindMet, forecastWind, windAt, windWord, parseStations, parseTides, tideAt, parseGauge, parseRainOM, parseRainMet, rainBetween, water, parseBeachwatch, sun, uvAt, uvWord, parseUv, parseCoast, surfWarnings };
   if (typeof module !== 'undefined') module.exports = api; else g.Core = api;
 })(typeof window !== 'undefined' ? window : this);

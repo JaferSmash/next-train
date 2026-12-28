@@ -5,7 +5,7 @@
   const get = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
   const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
   const AREA = {}; for (const [k, a] of Object.entries(window.AREAS)) AREA[k] = { lat: a[0], lon: a[1], tide: a[2], tideName: a[3], zone: a[4], uv: a[5], stations: a[6], tz: a[7] ? 'Australia/Sydney' : 'Australia/Brisbane' };
-  const BEACHES = window.BEACHES.map((b, i) => ({ i, name: b[0], place: b[1], lat: b[2], lon: b[3], area: b[4], face: b[5], from: b[6], to: b[7], kind: b[8], a: AREA[b[4]] }));
+  const BEACHES = window.BEACHES.map((b, i) => ({ i, name: b[0], place: b[1], lat: b[2], lon: b[3], area: b[4], face: b[5], from: b[6], to: b[7], kind: b[8], river: !!b[9], a: AREA[b[4]] }));
   const FERRY = { lat: -27.5245, lon: 153.2845, more: 75 }; // Toondah Harbour, Cleveland, then about 50 minutes on the ferry and 25 across North Stradbroke
   const FAR = 6 * 60; // minutes; further than this from every beach means the app doesn't cover the place
 
@@ -40,8 +40,8 @@
   const inRange = () => S.place ? BEACHES.filter(b => minutes(b) <= S.range * 60) : [];
 
   // ---- weather. Each area's data is kept, so changing the range only fetches what's new.
-  // D: {at, waves:{area}, wind:{area}, tides:{place}, stations, uv:{Q,N}, coast:{Q,N}, buoys, warn} ----
-  const blank = () => ({ at: 0, waves: {}, wind: {}, tides: {}, stations: {}, uv: {}, coast: {}, buoys: [], warn: {} });
+  // D: {at, waves:{area}, wind:{area}, rain:{area} (forecast), gauges:{number}, nsw:[swim sites], tides:{place}, stations, uv:{Q,N}, coast:{Q,N}, buoys, warn} ----
+  const blank = () => ({ at: 0, waves: {}, wind: {}, rain: {}, gauges: {}, nsw: [], tides: {}, stations: {}, uv: {}, coast: {}, buoys: [], warn: {} });
   let D = blank(), run = 0, busy = false, stale = false;
   const state = a => a.zone[0]; // Q or N
   const FILES = { Q: { obs: 'IDQ60920', uv: ['IDQ10605', 'IDQ10606'], coast: 'IDQ11290', warn: 'IDZ00056.warnings_qld' }, N: { obs: 'IDN60920', uv: ['IDN11100'], coast: 'IDN11001', warn: 'IDZ00054.warnings_nsw' } };
@@ -59,9 +59,9 @@
     if (need.length) job('waves', marine(need.map(k => AREA[k]), C.WAVES, 4).then(j => need.forEach((k, i) => { N.waves[k] = C.parseWaves(j[i]); })));
     // Wind is forecast at the first beach of each area, because it changes quickly away from the shore
     const shore = k => BEACHES.find(b => b.area === k);
-    if (windy.length) job('wind', fetchJson('https://api.open-meteo.com/v1/forecast?' + at(windy.map(shore)) + '&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m&forecast_days=4&timeformat=unixtime&timezone=Australia%2FBrisbane')
-      .then(j => [].concat(j).forEach((x, i) => { N.wind[windy[i]] = C.parseWindOM(x); }))
-      .catch(() => Promise.all(windy.map(k => fetchJson('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + shore(k).lat.toFixed(3) + '&lon=' + shore(k).lon.toFixed(3)).then(j => { N.wind[k] = C.parseWindMet(j); })))));
+    if (windy.length) job('wind', fetchJson('https://api.open-meteo.com/v1/forecast?' + at(windy.map(shore)) + '&hourly=wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation&past_days=3&forecast_days=4&timeformat=unixtime&timezone=Australia%2FBrisbane')
+      .then(j => [].concat(j).forEach((x, i) => { N.wind[windy[i]] = C.parseWindOM(x).filter(w => w.t > T - 24 * H); N.rain[windy[i]] = C.parseRainOM(x); }))
+      .catch(() => Promise.all(windy.map(k => fetchJson('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + shore(k).lat.toFixed(3) + '&lon=' + shore(k).lon.toFixed(3)).then(j => { N.wind[k] = C.parseWindMet(j); N.rain[k] = C.parseRainMet(j); })))));
     for (const a of new Set(keys.map(k => AREA[k]))) {
       const L = N.tides[a.tide]; if (L && L.length && L[0].t < T - 24 * H && L[L.length - 1].t > T + 72 * H || asked.has(a.tide)) continue;
       const d = new Date(T - 38 * H + 10 * H), dd = [d.getUTCDate(), d.getUTCMonth() + 1, d.getUTCFullYear()].map(x => String(x).padStart(2, '0')).join('-');
@@ -76,6 +76,12 @@
       job('coast', bom(F.coast).then(x => { N.coast[s] = {}; mine.forEach(a => { N.coast[s][a.zone] = C.parseCoast(x, a.zone); }); }));
       job('warnings', bom(F.warn).then(x => { N.warn[s] = C.surfWarnings(x); }));
     }
+    for (const w of new Set(keys.flatMap(k => (window.GAUGES[k] || []).map(x => state(AREA[k]) + x)))) {
+      const n = w.slice(1); if (N.gauges[n]) continue;
+      const s = n === '94592' ? 'Q' : w[0]; // Coolangatta's gauge serves the Tweed too
+      job('gauges', fetchJson(`https://reg.bom.gov.au/fwo/ID${s}60910/ID${s}60910.${n}.json`).then(j => { const x = C.parseGauge(j); if (x) N.gauges[n] = x; }));
+    }
+    if (keys.some(k => state(AREA[k]) === 'N') && !N.nsw.length) job('nsw', within(fetchJson('https://api.beachwatch.nsw.gov.au/public/sites/geojson'), 15000).then(j => { N.nsw = C.parseBeachwatch(j).filter(x => x.lat > -30.6); }));
     if (fresh && keys.length) job('buoys', within(fetchText('https://apps.des.qld.gov.au/data-sets/waves/wave-7dayopdata.csv').then(c => {
       const L = C.parseBuoys(c, T).filter(b => b.lat < -23.5); if (!L.length) throw new Error('no buoys');
       return marine(L, ['wave_height'], 1).then(j => { L.forEach((b, i) => { const h = j[i].hourly, k = h.time.reduce((a, t, n) => Math.abs(t * 1000 - b.t) < Math.abs(h.time[a] * 1000 - b.t) ? n : a, 0); b.model = h.wave_height[k] || 0; }); N.buoys = L; });
@@ -86,7 +92,7 @@
       say(D.at ? "Couldn't reach the weather services. This is from " + clock(D.at) + '.' : "Couldn't reach the weather services. Check your internet connection, then tap Refresh.");
     } else {
       // A service that didn't answer this time leaves its last answer in place
-      if (fresh) for (const [what, k] of [['waves', 'waves'], ['wind', 'wind'], ['stations', 'stations'], ['uv', 'uv'], ['coast', 'coast']]) if (failed.has(what)) N[k] = Object.assign({}, D[k], N[k]);
+      if (fresh) for (const [what, k] of [['waves', 'waves'], ['wind', 'wind'], ['stations', 'stations'], ['uv', 'uv'], ['coast', 'coast'], ['gauges', 'gauges']]) if (failed.has(what)) N[k] = Object.assign({}, D[k], N[k]);
       D = N; put('last', D);
       const words = { waves: 'waves', wind: 'wind forecast', tides: 'some tides' }, w = Object.keys(words).filter(k => failed.has(k)).map(k => words[k]);
       say(w.length ? "Couldn't get the " + w.join(' or ') + ' just now. Tap Refresh to try again.' : '');
@@ -98,9 +104,18 @@
   function buoyFor(b) { return b.kind === 'bay' ? null : D.buoys.map(x => ({ x, km: C.km(b.lat, b.lon, x.lat, x.lon) })).filter(y => y.km < 40 && y.x.lat > b.lat - 0.5).sort((p, q) => p.km - q.km).map(y => Object.assign({ km: y.km }, y.x))[0] || null; }
   function station(b) { for (const w of b.a.stations) { const s = D.stations[w]; if (s && now() - s.t < 2 * H) return Object.assign({ km: C.km(b.lat, b.lon, s.lat, s.lon) }, s); } return null; }
   function uvDay(b, t) { return (D.uv[b.a.uv] || []).find(u => t >= u.from && t < u.to) || null; }
+  // How clean the water is likely to be. With two gauges the wetter one counts, because rain anywhere nearby runs into the same water.
+  function swimSite(b) { const n = window.SWIM_SITES[b.name + ', ' + b.place] || window.SWIM_SITES[b.name]; return n && state(b.a) === 'N' && D.nsw.find(x => x.name === n && C.km(b.lat, b.lon, x.lat, x.lon) < 3) || null; }
+  function waterAt(b, t) {
+    const g = (window.GAUGES[b.area] || []).map(w => D.gauges[w]).filter(Boolean), m = D.rain[b.area], s = swimSite(b), T = now();
+    const all = (g.length ? g : [null]).map(x => ({ g: x, day: C.rainBetween(x, m, t - 24 * H, t), three: C.rainBetween(x, m, t - 72 * H, t) })).filter(r => r.day !== null && r.three !== null).sort((p, q) => q.three - p.three)[0] || { g: null, day: null, three: null };
+    const today = s && s.level !== null && T - s.at < 30 * H && dayKey(t, b.a.tz) === dayKey(T, b.a.tz);
+    const w = C.water(b, all.day, all.three, s && { level: today ? s.level : null, failed: s.stars !== null && s.stars > 0 && s.stars <= 2 && T - s.tested < 10 * 24 * H });
+    return w && Object.assign(w, { gauge: all.g, site: s });
+  }
   function at(b, t) {
     const T = now(), s = station(b), wind = C.windAt(D.wind[b.area], s, s ? s.km : 0, t, T), row = C.nearest(D.waves[b.area], t), fix = C.buoyFix(buoyFor(b), t, T), u = uvDay(b, t);
-    return { wind, surf: C.surf(b, row, wind, fix), swell: C.swell(row, fix), tide: C.tideAt(D.tides[b.a.tide], t), uv: C.uvAt(t, b.lat, b.lon, u && u.max) };
+    return { wind, surf: C.surf(b, row, wind, fix), swell: C.swell(row, fix), tide: C.tideAt(D.tides[b.a.tide], t), uv: C.uvAt(t, b.lat, b.lon, u && u.max), water: waterAt(b, t) };
   }
 
   // ---- words ----
@@ -129,7 +144,14 @@
       b.kind === 'bay' ? c('Swell', '–', 'none here') : sw ? c('Swell', m1(sw.h) + ' m', Math.round(sw.period) + ' s, ' + C.compass(sw.dir)) : none('Swell'),
       t ? c('Tide', m1(t.h) + ' m ' + (t.rising ? '↑' : '↓'), (t.rising ? 'Coming in, high ' : 'Going out, low ') + local(t.next.t, b)) : none('Tide'),
       c('UV', u, C.uvWord(u), u >= 11 ? 'bad' : u >= 8 ? 'warn' : '')
-    ].join('') + '</div>';
+    ].join('') + '</div>' + waterLine(b, x.water);
+  }
+
+  const WATER = ['likely clean', 'could be dirty', 'likely dirty'], mm = v => v < 0.5 ? 'no rain' : Math.round(v) + ' mm of rain';
+  function waterLine(b, w) {
+    if (!w) return '<div class="water"><b>Water:</b> no data</div>';
+    const why = w.by === 'nsw' ? 'NSW pollution forecast' : w.by === 'test' ? 'failed a recent test' : b.kind === 'bay' || w.three >= 25 && w.day < 10 ? mm(w.three) + ' in 3 days' : mm(w.day) + ' in 24 h';
+    return `<div class="water ${['', 'warn', 'bad'][w.level]}"><b>Water:</b> ${WATER[w.level]}, ${why}</div>`;
   }
 
   // ---- the main screen ----
@@ -164,7 +186,7 @@
       if (k > windy && k >= n / 4) { turn = `<p>Wind picks up: ${k === n ? (n === 1 ? 'windy' : 'all windy') : k + ' windy'} by ${clock(t)}</p>`; break; }
     }
     $('sum').innerHTML = `<h1>${head}</h1>` + turn + (calm && n > 1 ? `<p>Least wind: <b>${esc(called(calm.b))}</b>, ${Math.round(calm.x.wind.speed)} km/h</p>` : '') +
-      (best && sc(best) > 0 ? `<p>Best surf: <b>${esc(called(best.b))}</b>, ${height(best.x.surf)}${best.x.surf.lo === best.x.surf.hi ? '' : ' m'}${best.x.surf.state ? ' and ' + best.x.surf.state : ''}</p>` : X.some(y => y.x.surf) ? '<p>No surf to speak of at any of them.</p>' : '');
+      (best && sc(best) > 0 ? `<p>Best surf: <b>${esc(called(best.b))}</b>, ${height(best.x.surf)}${best.x.surf.lo === best.x.surf.hi ? '' : ' m'}${best.x.surf.state ? ' and ' + best.x.surf.state : ''}</p>` : X.some(y => y.x.surf) ? '<p>No surf to speak of at any of them.</p>' : '') + (() => { const Q = X.filter(y => y.x.water), bad = Q.filter(y => y.x.water.level).length; return !Q.length ? '' : `<p>Water: ${!bad ? 'likely clean' + (n > 1 ? ' at all of them' : '') : bad === n ? 'may be dirty' + (n > 1 ? ' at all of them' : '') : 'may be dirty at ' + bad + ' of them'}</p>`; })();
     $('whenTxt').textContent = whenWords(T); $('slide').value = ahead; $('slide').setAttribute('aria-valuetext', whenWords(T)); $('nowBtn').hidden = !ahead; $('hint').hidden = !!ahead;
     for (const b of $('sort').children) { const on = b.dataset.s === S.sort; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
     X.sort(S.sort === 'wind' ? (a, b) => Math.round(wv(a)) - Math.round(wv(b)) || near(a, b) : S.sort === 'surf' ? (a, b) => sc(b) - sc(a) || near(a, b) : near);
@@ -216,7 +238,11 @@
     const u = uvDay(b, from + 12 * H), uv = every(10, t => [t, C.uvAt(t, b.lat, b.lon, u && u.max)]), top = uv.reduce((a, q) => q[1] > a[1] ? q : a), over = uv.filter(q => q[1] >= 3);
     $('uvTxt').textContent = `Reaches ${Math.round(top[1])} (${C.uvWord(top[1]).toLowerCase()}) around ${clock(Math.round(top[0] / (H / 2)) * H / 2, tz)}. ` + (u && u.start ? `The Bureau says to use sun protection from ${u.start.replace(/ ?([ap]m)/, ' $1').replace(':00', '')} to ${u.end.replace(/ ?([ap]m)/, ' $1').replace(':00', '')}.` : over.length ? `Sun protection from about ${clock(over[0][0], tz)} to ${clock(over[over.length - 1][0], tz)}.` : '');
     $('hours').innerHTML = '<tr><th>Time</th><th>Wind</th><th>Surf</th><th>Tide</th><th>UV</th></tr>' + live.filter(r => r.t < to).map(({ t, x }) => `<tr><td>${clock(t, tz)}</td><td>${x.wind ? Math.round(x.wind.speed) + ' ' + C.compass(x.wind.dir) : '–'}</td><td>${x.surf ? height(x.surf) : '–'}</td><td>${x.tide ? m1(x.tide.h) + (x.tide.rising ? ' in' : ' out') : '–'}</td><td>${Math.round(x.uv)}</td></tr>`).join('');
-    const c = ((D.coast[state(b.a)] || {})[b.a.zone] || []).find(q => q.to > from + 12 * H && q.from <= from + 12 * H);
+    const w = x.water, site = w && w.site;
+    $('waterTxt').innerHTML = !w ? 'No rain readings just now, so there\'s nothing to go on.' : `<p>${WATER[w.level][0].toUpperCase() + WATER[w.level].slice(1)}.` + (w.day === null ? '' : ` ${mm(w.day)[0].toUpperCase() + mm(w.day).slice(1)} in 24 hours and ${mm(w.three)} in 3 days, ${w.gauge ? 'from the Bureau gauge at ' + esc(w.gauge.name) + (ahead ? ' and the forecast' : '') : 'from the forecast model, with no gauge close by'}.`) + '</p>' +
+      (site ? `<p>NSW Beachwatch at ${esc(site.name)}: ${site.level === null ? 'no pollution forecast today' : 'pollution ' + ['unlikely', 'possible', 'likely'][site.level] + ' today'}${site.result && site.tested ? `. Last lab test: ${esc(site.result.toLowerCase())}, ${fmt(site.tested, { day: 'numeric', month: 'long' }, tz)}` : ''}.</p>` : `<p class="small">${state(b.a) === 'Q' ? 'Worked out from rain, not a water test.' : 'NSW Beachwatch has nothing for this beach, so this is worked out from rain.'}</p>`) +
+      (w.level ? `<p>Wait at least ${b.kind === 'bay' ? '3 days' : 'a day'} after heavy rain, and stay out of brown water or anywhere near a drain.</p>` : '');
+    const c = ((D.coast[state(b.a)] || {})[b.a.zone] || []).find(q => q.to > Math.max(T, from + 6 * H) && q.from < to - H); // today's shrinks as the Bureau updates it
     $('coast').innerHTML = c ? [['Wind', c.winds], ['Seas', c.seas], ['Swell', c.swell], ['Weather', c.weather]].filter(q => q[1]).map(q => `<p><b>${q[0]}:</b> ${esc(q[1]).replace(/(\d+) to (\d+) knots/g, (m, p, q2) => `${m} (${Math.round(p * 1.852)} to ${Math.round(q2 * 1.852)} km/h)`).replace(/about (\d+) knots/g, (m, p) => `${m} (${Math.round(p * 1.852)} km/h)`)}</p>`).join('') : '<p class="small">Nothing for this day.</p>';
   }
   $('list').onclick = e => { const b = e.target.closest('[data-b]'); if (b) { open = BEACHES[+b.dataset.b]; day = Math.max(0, Math.min(2, Math.round((midnight(chosen(), open.a.tz) - midnight(now(), open.a.tz)) / (24 * H)))); show('beachPage'); page(); } };
