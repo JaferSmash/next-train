@@ -15,7 +15,7 @@ java -cp $TOOLS/r8.jar com.android.tools.r8.D8 --release --min-api 24 --lib $JH 
 python3 tools/mkres.py $B/stage
 A=app/assets
 python3 tools/zipalign.py $B/unsigned.apk $B/stage/AndroidManifest.xml=AndroidManifest.xml $B/stage/resources.arsc=resources.arsc $B/stage/res/mipmap/ic.png=res/mipmap/ic.png $B/dex/classes.dex=classes.dex \
-  $A/index.html=assets/index.html $A/app.js=assets/app.js $A/core.js=assets/core.js $A/places.js=assets/places.js
+  $A/index.html=assets/index.html $A/app.js=assets/app.js $A/core.js=assets/core.js $A/places.js=assets/places.js $A/maps.js=assets/maps.js
 X="--add-exports java.base/sun.security.x509=ALL-UNNAMED"
 javac -nowarn -cp $TOOLS/apksig.jar -d $B/sign tools/signer/Sign.java
 java $X -cp $TOOLS/apksig.jar:$B/sign Sign $KS/nexttrain.p12 "$(cat $KS/password.txt)" $B/unsigned.apk RainCheck.apk

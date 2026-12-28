@@ -102,4 +102,11 @@ const flat = v => [[0, v], [10 * H, v]]; near(C.spotTemps([{ km: 5, temps: [[H, 
   c = C.stormClock(dry, st, { t: t0, at: t0 + 20 * 60e3, heavy: true }, t0 + 60e3, end); assert(c.rain.radar && c.rain.t === t0 + 20 * 60e3 && c.bad.why === 'heavy rain'); assert.equal(C.stormClock(dry, st, { t: t0 - H, at: t0, heavy: true }, t0, end).rain.radar, false, 'old radar ignored');
   c = C.stormClock([{ daily: true, rain: [], days: [{ a: t0, b: t0 + 24 * H, words: 'Showers. Possible storm.', pop: 60 }] }].concat(dry), [], null, t0, end); assert(c.said && !c.storm && !c.models);
   assert.equal(C.washing(dry, Array.from({ length: 73 }, (_, i) => [t0 + i * H, 28, 50, 4, 700]), t0, null, false, t0 + 20 * 60e3).state, 'no'); }
+// rain maps: points on a picture and back, blocks of the daily map, colours, and splitting a day
+{ const r = { lat: -27.718, lon: 153.24 }; for (const [la, lo, s] of [[-27.47, 153.03, 2], [-28.6, 152.3, 2], [-26, 151.5, 1], [-24, 155, 0.5]]) { const [x, y] = C.pixel(r, la, lo, s), [a, b] = C.unpixel(r, x, y, s); assert(C.km(la, lo, a, b) < 0.8 / s, 'there and back'); }
+  const rows = Array.from({ length: 12 }, (_, y) => Array.from({ length: 886 }, (_, x) => y * 100 + x).map(v => v === 305 ? -99 : v).join(' ')), z = require('./z.js')('a\nb\nc\nd\ne\nf\n' + rows.join('\n') + '\n');
+  const v = C.gridArea(new Uint8Array(z), 2, 3, 3, 4); assert.deepEqual([...v], [203, 204, 205, 206, 303, 304, 0, 306, 403, 404, 405, 406]); assert.equal(C.gridArea(new Uint8Array(z), 689, 0, 5, 5), null);
+  near(C.between([0, 10, 20, 30], 2, 2, 0.5, 0.5), 15); assert.equal(C.colourOf(0.1), null); assert.deepEqual(C.colourOf(3), C.COLOURS[1]); assert.deepEqual(C.colourOf(900), C.COLOURS[15]);
+  assert.equal(C.allBins(new Uint8ClampedArray([127, 178, 255, 255, 0, 0, 0, 255, 127, 178, 255, 0])).join(), '4,0,0');
+  assert.equal(C.share([], null, 0, 24 * H, 0, 6 * H), 0.25); assert.equal(C.share([], (a, b) => b - a > 7 * H ? 4 : 3, 0, 24 * H, 0, 6 * H), 0.75); assert.equal(C.share([], null, 0, H, 0, H), 1); }
 console.log('all passed');

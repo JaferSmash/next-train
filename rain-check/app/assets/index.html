@@ -32,6 +32,9 @@ h2{font-size:18px;margin:0 0 8px}
 .clock{display:block;width:100%;padding:0;border:0;background:none;text-align:left;font-weight:400}
 .clock div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-top:1px solid var(--line)}.clock div:first-child{border-top:0}
 .clock b{display:block;font-size:24px;font-weight:800;text-align:right;line-height:1.2}.clock span span{display:block;font-size:14px;color:var(--mute)}.clock div>span:last-child{flex:none;max-width:60%}
+.map{margin-top:12px}.map canvas{display:block;width:100%;height:auto;border-radius:10px;background:var(--card)}
+.map.empty canvas,.map.empty button,.map.empty .mapKey{display:none}.mapBar{display:flex;align-items:center;gap:8px;margin-top:6px}.mapCap{flex:1}.mapBar button{min-width:44px;padding:0 12px}.mapBar button:disabled{opacity:.4}
+.mapKey{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:4px}.mapKey i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;border:1px solid var(--line)}#radarMap .mapKey{gap:2px}#radarMap .mapKey i{margin:0}
 .gap{margin-top:18px!important}section .wide{width:100%}
 .seg{display:flex;gap:8px}
 .seg button{flex:1;padding:0 6px}
@@ -97,12 +100,18 @@ h3{font-size:16px;margin:24px 0 6px}
   <button class="num" data-open="pastPage"><span class="big" id="pastBig"></span><span class="more" aria-hidden="true">Details</span></button>
   <div id="pastMsg" class="small"></div>
   <div id="rainChart"></div>
+  <div id="pastMap"></div>
 </section>
 <section>
   <h2>How much it will rain</h2>
   <div class="seg" id="nextSeg"></div><div id="nextCus"></div>
   <button class="num" data-open="nextPage"><span class="big" id="nextBig"></span><span class="more" aria-hidden="true">Details</span></button>
   <div id="nextMsg" class="small"></div>
+  <div id="nextMap"></div>
+</section>
+<section>
+  <h2>Rain radar</h2>
+  <div id="radarMap"></div>
 </section>
 <section>
   <h2>Storm clock</h2>
@@ -111,7 +120,7 @@ h3{font-size:16px;margin:24px 0 6px}
 <section>
   <h2>Rain between two days</h2>
   <button id="dayPick" class="wide"></button>
-  <div id="daysMore" hidden><button class="num" data-open="daysPage"><span class="big" id="daysBig"></span><span class="more" aria-hidden="true">Details</span></button><div id="daysMsg" class="small"></div></div>
+  <div id="daysMore" hidden><button class="num" data-open="daysPage"><span class="big" id="daysBig"></span><span class="more" aria-hidden="true">Details</span></button><div id="daysMsg" class="small"></div><div id="daysMap"></div></div>
 </section>
 <section>
   <h2>How hot it is</h2>
@@ -147,6 +156,7 @@ h3{font-size:16px;margin:24px 0 6px}
 <div id="nextPage" class="page info"><div class="in">
   <div class="top"><h2>How much it will rain</h2><button data-close>Back</button></div>
   <div id="nextSub"></div>
+  <div id="mapNote" class="small"></div>
   <div id="nextChart"></div>
   <button class="wide gap" data-open="srcPage">Compare all sources</button>
 </div></div>
@@ -183,6 +193,7 @@ h3{font-size:16px;margin:24px 0 6px}
 </div></div>
 <script src="core.js"></script>
 <script src="places.js"></script>
+<script src="maps.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

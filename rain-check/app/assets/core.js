@@ -198,6 +198,11 @@
     const c = Math.acos(Math.min(1, Math.sin(a) * Math.sin(b) + Math.cos(a) * Math.cos(b) * Math.cos(d))), k = scale * 6371 * (c < 1e-9 ? 1 : c / Math.sin(c));
     return [Math.round(256 + k * Math.cos(b) * Math.sin(d)), Math.round(256 - k * (Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(d)))];
   }
+  // The other way: the latitude and longitude of a point on the picture
+  function unpixel(r, x, y, scale = 2) {
+    const q = Math.PI / 180, a = r.lat * q, e = (x - 256) / scale / 6371, n = (256 - y) / scale / 6371, c = Math.hypot(e, n); if (c < 1e-9) return [r.lat, r.lon];
+    return [Math.asin(Math.cos(c) * Math.sin(a) + n * Math.sin(c) * Math.cos(a) / c) / q, r.lon + Math.atan2(e * Math.sin(c), c * Math.cos(a) * Math.cos(c) - n * Math.sin(a) * Math.sin(c)) / q];
+  }
   // rgba is the 5 x 5 block around the place. Use the centre, or the closest readable square if a caption covers it.
   function readBin(rgba, colours = COLOURS) {
     const at = i => { const [r, g, b, a] = rgba.slice(i * 4, i * 4 + 4); if (a < 9) return 0; const j = colours.findIndex(c => Math.abs(c[0] - r) + Math.abs(c[1] - g) + Math.abs(c[2] - b) < 7); return j < 0 ? null : j + 1; };
@@ -205,10 +210,15 @@
     for (const i of order) { const v = at(i); if (v !== null) return v; }
     return null;
   }
+  // Whole pictures: every pixel's step on the rainfall scale, the middle of a step in mm, and the colour for an amount
+  const binKeys = new Map(COLOURS.map((c, i) => [c[0] << 16 | c[1] << 8 | c[2], i + 1]));
+  function allBins(rgba) { const out = new Uint8Array(rgba.length / 4); for (let i = 0; i < out.length; i++) if (rgba[i * 4 + 3] > 8) out[i] = binKeys.get(rgba[i * 4] << 16 | rgba[i * 4 + 1] << 8 | rgba[i * 4 + 2]) || 0; return out; }
+  const MIDS = [0].concat(COLOURS.map((c, i) => (STEPS[i] + STEPS[i + 1]) / 2));
+  const colourOf = mm => { if (mm < STEPS[0]) return null; let i = 0; while (i < COLOURS.length - 1 && mm >= STEPS[i + 1]) i++; return COLOURS[i]; };
   // Radars whose picture includes the place, closest first. The top and bottom strips of a picture are captions.
   const inPicture = (list, lat, lon, scale) => list.map(r => ({ id: r[0], lat: r[1], lon: r[2], km: km(lat, lon, r[1], r[2]) })).sort((x, y) => x.km - y.km)
     .filter(r => { const [x, y] = pixel(r, lat, lon, scale); return r.km < 400 && x >= 2 && x <= 509 && y >= 19 && y <= 491; });
-  const radarsNear = (lat, lon) => inPicture(RADARS, lat, lon, 2), radarsFar = (lat, lon) => inPicture(RADARS.concat(RATE_ONLY), lat, lon, 1);
+  const radarsAt = (lat, lon, scale) => inPicture(RADARS.concat(RATE_ONLY), lat, lon, scale), radarsNear = (lat, lon) => inPicture(RADARS, lat, lon, 2), radarsFar = (lat, lon) => radarsAt(lat, lon, 1);
   // Rain rate pictures: colours from the Bureau's legend, which names them only light, moderate and heavy. The mm per hour are estimates.
   const RATE_COLOURS = [[245, 245, 255], [180, 180, 255], [120, 120, 255], [20, 20, 255], [0, 216, 195], [0, 150, 144], [0, 102, 102], [255, 255, 0],
     [255, 200, 0], [255, 150, 0], [255, 100, 0], [255, 0, 0], [200, 0, 0], [120, 0, 0], [40, 0, 0]];
@@ -216,7 +226,7 @@
   const readRate = rgba => { const b = readBin(rgba, RATE_COLOURS); return b === null ? null : b ? RATES[b - 1] : 0; };
   // Average mm per hour over the pictures still up, about the last half hour. Null if fewer than three can be read.
   const meanRate = v => { const ok = v.filter(x => x !== null); return ok.length < 3 ? null : ok.reduce((a, b) => a + b, 0) / ok.length; };
-  const radarImages = html => [...html.matchAll(/theImageNames\[\d+\] = "(\/radar\/IDR\d+[BCD2]\.T\.(\d{12})\.png)"/g)].map(m => ({ path: m[1], t: stamp(m[2]) }));
+  const radarImages = html => [...html.matchAll(/theImageNames\[\d+\] = "(\/radar\/IDR\d+[BCD123]\.T\.(\d{12})\.png)"/g)].map(m => ({ path: m[1], t: stamp(m[2]) }));
 
   // ---- rain at the exact spot ----
   // Several gauges blended, closer ones counting for more
@@ -247,6 +257,18 @@
     }
     return out;
   }
+  // A block of that map, w x h numbers from row r0 (0 is 10 S) and column c0 (0 is 112 E). Sea and gaps are 0.
+  function gridArea(bytes, r0, c0, h, w) {
+    if (r0 < 0 || c0 < 0 || r0 + h > 691 || c0 + w > 886) return null;
+    let lines = 0, from = 0; const out = unZ(bytes, o => { lines++; if (lines === 6 + r0) from = o.length; return lines === 6 + r0 + h; }); if (lines < 6 + r0 + h) return null;
+    let text = ''; for (let i = from; i < out.length; i++) text += String.fromCharCode(out[i]);
+    const v = new Float32Array(w * h); text.trim().split('\n').forEach((l, y) => l.trim().split(/\s+/).slice(c0, c0 + w).forEach((n, x) => { v[y * w + x] = +n >= 0 && +n < 5000 ? +n : 0; })); return v;
+  }
+  // Value at a fractional column and row of a block, blending the four around it
+  function between(v, w, h, x, y) {
+    x = Math.min(w - 1.001, Math.max(0, x)); y = Math.min(h - 1.001, Math.max(0, y)); const i = x | 0, j = y | 0, p = x - i, q = y - j, k = j * w + i;
+    return (v[k] * (1 - p) + v[k + 1] * p) * (1 - q) + (v[k + w] * (1 - p) + v[k + w + 1] * p) * q;
+  }
   // Rain at a place from that map, blending the four grid points around it. Null off the map.
   function gridRain(bytes, lat, lon) {
     const r = (-10 - lat) / 0.05, c = (lon - 112) / 0.05, r0 = Math.floor(r), c0 = Math.floor(c);
@@ -270,6 +292,12 @@
   function daysMissing(radar, grid, nine, from) {
     const out = []; for (let t = nine; t > from; t -= 24 * H) if (dayBin(radar, t) === null && dayGrid(grid, t) === null) out.push(t);
     return out;
+  }
+  // How much of the rain in a stretch (p0 to p1) fell between a and b: from the gauges, else a weather model, else by the clock
+  function share(gauges, timing, p0, p1, a, b) {
+    if (b - a >= p1 - p0) return 1;
+    const whole = gaugeRain(gauges, p0, p1), part = gaugeRain(gauges, a, b), tw = timing ? timing(p0, p1) : null, tp = tw ? timing(a, b) : null;
+    return whole !== null && part !== null && whole >= 0.2 ? Math.min(1, part / whole) : tp !== null && tw >= 0.2 ? Math.min(1, tp / tw) : (b - a) / (p1 - p0);
   }
   // timing(a, b) is a weather model's rain between two times. It splits a day the gauges no longer cover.
   // span = [from, to] asks for a fixed stretch of the past instead of the last so many hours.
@@ -305,8 +333,7 @@
       const a = Math.max(p.a, from), b = Math.min(p.b, to); if (a >= b) continue;
       const whole = gaugeRain(gauges, p.a, p.b), part = gaugeRain(gauges, a, b), full = b - a >= p.b - p.a;
       if (!p.r) { if (part === null) return byGauge(); mm += part; lo += part; hi += part; continue; }
-      const tw = full || !timing ? null : timing(p.a, p.b), tp = tw ? timing(a, b) : null;
-      const f = full ? 1 : whole !== null && part !== null && whole >= 0.2 ? Math.min(1, part / whole) : tp !== null && tw >= 0.2 ? Math.min(1, tp / tw) : (b - a) / (p.b - p.a);
+      const f = share(gauges, timing, p.a, p.b, a, b);
       mm += f * clamp(whole === null ? (p.r[0] + p.r[1]) / 2 : whole, p.r); lo += f * p.r[0]; hi += f * p.r[1];
     }
     if (span) return { mm, lo, hi, end: to, radar: live, map };
@@ -574,6 +601,6 @@
   const mm = v => v === null || v === undefined ? '–' : v < 0.05 ? '0' : v < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString();
 
   g.Core = { H, MODELS, num, km, geohash, states, rainIn, tempAt, parseStations, parseGauge, levels, radarsNear, radarsFar, pixel, readBin, readRate, meanRate, radarImages, blend, unZ, gridRain, daysMissing, spotRain, spotTemps, parseOpenMeteo, parsePrevious,
-    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, rainMap, motion, arrival, parseStorms, metStorms, stormClock, parseAir, parseMetAir, sunHeight, drying, dryAt, rainRisk, washing, mm };
+    parseBomHourly, BOM_FILES, parseBomDaily, parseMetNo, parseWttr, hourly, middle, score, rank, shape, forecast, note, prune, chanceIn, share, unpixel, gridArea, between, allBins, MIDS, STEPS, COLOURS, RATE_COLOURS, colourOf, inPicture, radarsAt, rainMap, motion, arrival, parseStorms, metStorms, stormClock, parseAir, parseMetAir, sunHeight, drying, dryAt, rainRisk, washing, mm };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
