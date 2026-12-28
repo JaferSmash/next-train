@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/box" android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:gravity="center_vertical" android:padding="12dp" android:background="@drawable/w_none">
-    <TextView android:id="@+id/top" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Repellent?" android:textSize="14sp" android:textColor="#fff" android:maxLines="1" />
-    <TextView android:id="@+id/big" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="–" android:textSize="34sp" android:textStyle="bold" android:textColor="#fff" android:includeFontPadding="false" android:maxLines="1" />
+    <TextView android:id="@+id/top" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Chance of mozzies" android:textSize="14sp" android:textColor="#fff" android:maxLines="1" />
+    <TextView android:id="@+id/big" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="–" android:textSize="40sp" android:textStyle="bold" android:textColor="#fff" android:includeFontPadding="false" android:maxLines="1" />
     <TextView android:id="@+id/sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Open the app to set your place" android:textSize="13sp" android:textColor="#fff" android:maxLines="2" android:ellipsize="end" />
 </LinearLayout>

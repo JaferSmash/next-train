@@ -34,7 +34,7 @@ header{display:flex;align-items:center;gap:8px;padding:12px 16px}
 section{padding:22px 16px 0}
 h2{font-size:18px;margin:0 0 6px}
 .key{display:flex;gap:16px;margin-bottom:8px}.key i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
-.bars{display:flex;align-items:flex-end;gap:2px;height:96px;border-bottom:1px solid var(--mute)}
+.bars{position:relative;display:flex;align-items:flex-end;gap:2px;height:96px;border-bottom:1px solid var(--mute)}
 .bars i{flex:1;border-radius:3px 3px 0 0;min-height:3px}
 .b0{background:var(--no)}.b1{background:var(--maybe)}.b2{background:var(--yes)}.b-1{background:var(--line)}
 .ticks{display:flex;font-size:13px;color:var(--mute);margin-top:4px}.ticks span{flex:1;white-space:nowrap}
@@ -62,15 +62,15 @@ footer{padding:24px 16px 0}
 <div id="upd" hidden><span id="updTxt"></span><button class="primary" id="updGo">Update</button></div>
 <div id="msg" role="status" hidden></div>
 <main id="main" hidden>
-  <div id="hero"><h1>Do I need repellent <span id="when"></span>?</h1><div class="ans" id="ans"></div><p id="advice"></p></div>
+  <div id="hero"><h1>Chance of mozzies <span id="when"></span></h1><div class="ans" id="ans"></div><p id="advice"></p></div>
   <div id="rows"></div>
   <div id="ahead"></div>
   <section><h2>Next 24 hours</h2>
-    <div class="key small"><span><i class="b0"></i>No</span><span><i class="b1"></i>Maybe</span><span><i class="b2"></i>Yes</span></div>
+    <div class="key small"><span><i class="b0"></i>Under 35%</span><span><i class="b1"></i>35 to 55%</span><span><i class="b2"></i>60% or more</span></div>
     <div class="bars" id="bars" role="img"></div><div class="ticks" id="ticks"></div></section>
   <section><h2>Evenings ahead</h2><div class="nights" id="nights"></div></section>
   <section><h2 id="whyHead"></h2><div id="why"></div></section>
-  <section><button class="wide" id="pin" hidden>Put the answer on my home screen</button></section>
+  <section><button class="wide" id="pin" hidden>Put the chance on my home screen</button></section>
   <section style="padding-top:10px"><button class="wide" data-open="usePage">Using repellent on kids and adults</button></section>
   <section style="padding-top:10px"><button class="wide" data-open="howPage">How this is worked out</button></section>
 </main>
@@ -95,7 +95,7 @@ footer{padding:24px 16px 0}
 </div></div>
 <div id="howPage" class="page"><div class="in">
   <div class="top"><h2>How this is worked out</h2><button data-close>Back</button></div>
-  <p>The answer is an estimate of how many mozzies there are and how keen they'll be to bite. It hasn't been checked against real mozzie counts. If you can see mozzies, use repellent whatever it says.</p>
+  <p>The percentage is an estimate of how likely mozzies are to bother you outside at the worst moment of that time. It comes from how many there should be and how keen they'll be to bite, and it hasn't been checked against real mozzie counts. If you can see mozzies, use repellent whatever it says.</p>
   <h3>How many there are</h3>
   <p>Eggs need water, then about a week or two of warmth to become biting adults, which live another week or two. So the app adds up rain from that long ago at your spot. Near the coast from the Gold Coast to Noosa it also counts tides over 2.4 m, which flood the saltmarsh and hatch mozzies that fly 10 km or more.</p>
   <h3>How keen they are</h3>

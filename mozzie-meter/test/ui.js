@@ -16,7 +16,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     await p.fill('#q', 'zzz'); await p.waitForSelector('text=No places found'); await p.fill('#q', 'Burp'); await p.click('.hit'); await p.waitForSelector('#main:not([hidden])');
     assert.equal(await p.textContent('#pName'), 'Burpengary <b>');
     await p.click('#place'); await p.click('#useGps'); await p.waitForFunction(() => /Your location.*Updated/.test(document.getElementById('pSub').textContent));
-    assert.equal(await p.textContent('#ans'), ['No', 'Maybe', 'Yes'][result.main.level]); assert.equal(await p.locator('#bars i').count(), 24); assert.equal(await p.locator('#nights div').count(), 7);
+    assert.equal(await p.textContent('#ans'), result.main.percent + '%'); assert.equal(await p.locator('#bars i').count(), 24); assert.equal(await p.locator('#nights div').count(), 7);
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'fits the width');
     await p.screenshot({ path: path.join(dir, name + '.png'), fullPage: true });
     await p.click('[data-open=usePage]'); assert(await p.isVisible('text=Babies under 3 months')); await p.screenshot({ path: path.join(dir, name + '-use.png') }); assert.equal(await p.evaluate(() => onBack()), true); assert.equal(await p.evaluate(() => onBack()), false);

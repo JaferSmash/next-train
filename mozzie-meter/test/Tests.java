@@ -40,6 +40,7 @@ public class Tests {
         ok(wet.level == 2, "wet warm calm: yes, " + wet.peak); ok(dry.level < 2, "no rain in a month, " + dry.peak); ok(windy.level < 2, "windy, " + windy.peak); ok(cold.level == 0, "cold, " + cold.peak);
         Model.In i = in(noon, 8, 13, 1); ok(Model.advice(i, evening(i, noon), noon).contains("cool") || Model.advice(i, evening(i, noon), noon).contains("many"), Model.advice(i, evening(i, noon), noon));
         i = in(noon, 8, 25, 9); ok(Model.advice(i, evening(i, noon), noon).contains("Wind"), Model.advice(i, evening(i, noon), noon));
+        ok(Model.percent(-1) == -1 && Model.percent(0) == 5 && Model.percent(5) == 95 && Model.percent(0.35) == 60 && Model.level(0.35) == 2 && Model.level(0.2) == 1 && Model.level(0.1) == 0, "percent");
         // King tides only count near the shore, about 10 days later
         long jan2 = at("20270103", 12); Model.In coast = in(jan2, 0, 25, 1), inland = in(jan2, 0, 25, 1); inland.lat = -27.56; inland.lon = 151.95;
         ok(Model.numbers(coast, jan2) > 2 * Model.numbers(inland, jan2), "tide counts at the coast"); ok(Model.tidePart(coast, at("20261226", 12))[0] < 0.25, "not a day after");
