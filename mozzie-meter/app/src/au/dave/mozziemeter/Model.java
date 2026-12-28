@@ -184,9 +184,9 @@ class Model {
     static String advice(In in, Part p, long now) {
         if (p.level < 0) return "No forecast for this time.";
         TimeZone z = zone(in); boolean all = p.from <= Math.max(now, p.a) + 10 * M && p.to >= p.b - 20 * M, begun = p.from <= now + 10 * M;
-        if (p.level == 2) return "Put it on if you'll be outside " + (begun ? "before " + clock(z, p.to) : "between " + clock(z, p.from) + " and " + clock(z, p.to)) + ".";
+        if (p.level == 2) return "Put repellent on if you'll be outside " + (begun ? "before " + clock(z, p.to) : "between " + clock(z, p.from) + " and " + clock(z, p.to)) + ".";
         int y = why(in, p); String s = LESS[y];
-        if (p.level == 1) return "Worth it if you'll be sitting outside" + (all || p.kind == 1 ? "" : begun ? " before " + clock(z, p.to) : " between " + clock(z, p.from) + " and " + clock(z, p.to)) + ". " + SOME[y] + ".";
+        if (p.level == 1) return "Repellent is worth it if you'll be sitting outside" + (all || p.kind == 1 ? "" : begun ? " before " + clock(z, p.to) : " between " + clock(z, p.from) + " and " + clock(z, p.to)) + ". " + SOME[y] + ".";
         return s + ".";
     }
 
