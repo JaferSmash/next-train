@@ -36,7 +36,7 @@ header{display:flex;align-items:center;gap:8px;padding:12px 16px 4px}
 .cell span{display:block;font-size:12px;line-height:1.25}
 .cell.warn{background:var(--warn);color:var(--warnInk)}.cell.bad{background:var(--bad);color:var(--badInk)}.cell.warn i,.cell.bad i{color:inherit}
 .arr{display:inline-block;width:14px;height:14px;vertical-align:-1px}
-#bCells{margin:0 -8px;font-size:14px}.pad{padding:0 16px}.wide{width:100%}.gap{margin-top:12px}
+#bCells{margin:0 -8px;font-size:14px}.water{margin-top:4px;padding:5px 8px;border-radius:8px;background:var(--card);font-size:14px}.water.warn{background:var(--warn);color:var(--warnInk)}.water.bad{background:var(--bad);color:var(--badInk)}#waterTxt p{margin:4px 0}.pad{padding:0 16px}.wide{width:100%}.gap{margin-top:12px}
 .page{position:fixed;inset:0;background:var(--bg);display:none;flex-direction:column;z-index:5}
 .page.open{display:flex}
 .page .in{width:100%;max-width:640px;margin:0 auto;padding:14px 16px 40px;overflow:auto;flex:1}
@@ -76,6 +76,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:6px 0}a{color:var(--link)}
   <div id="bCells"></div>
   <button class="primary wide gap" id="go">Directions</button>
   <div class="seg" id="days"></div>
+  <h3>Water</h3><div id="waterTxt"></div>
   <h3>Tide</h3><div id="tideTxt" class="small"></div><div class="chart" id="cTide"></div>
   <h3>Wind</h3><div id="windTxt" class="small"></div><div class="chart" id="cWind"></div>
   <h3>Surf</h3><div id="surfTxt" class="small"></div><div class="chart" id="cSurf"></div>
@@ -99,11 +100,15 @@ ul{padding-left:20px;margin:8px 0}li{margin:6px 0}a{color:var(--link)}
   <h3>Swell</h3><p>Height offshore, the seconds between waves, and where it comes from. More seconds means more push.</p>
   <h3>Tide</h3><p>Height above the lowest tides, like the Bureau's tide tables. Tides use the nearest suitable Bureau tide place, which is named on each beach's page.</p>
   <h3>UV</h3><p>The Bureau's top UV for the day, spread across it by the height of the sun. It's for a clear sky, so cloud can lower it. Days the Bureau hasn't forecast yet are worked out from the sun alone.</p>
+  <h3>Water</h3>
+  <p>Rain washes stormwater and sewage into the sea, so this goes by rain measured at Bureau gauges. An open beach is likely dirty after 25 mm in a day, and could be after 10 mm. Bays and creeks take longer to clear: 20 mm over 3 days is likely dirty, 8 mm could be. Beaches beside a river mouth sit in between. In NSW, the state's own pollution forecast is used for today when there is one.</p>
+  <p>The rain limits are this app's judgement, not an official rating. It can't see sewage spills, algae, jellyfish or murky water.</p>
   <h3>Before you swim</h3>
   <p>This app doesn't know about rips, closures, stingers or patrols. Check <a href="#" data-url="https://beachsafe.org.au/">BeachSafe</a> and swim between the flags.</p>
   <h3>Where it comes from</h3>
   <ul class="small">
-    <li>Tides, wind readings, UV, coastal forecast and warnings: Bureau of Meteorology.</li>
+    <li>Tides, wind and rain readings, UV, coastal forecast and warnings: Bureau of Meteorology.</li>
+    <li>Water in New South Wales: NSW Beachwatch.</li>
     <li>Wave readings: Queensland Government wave buoys (CC BY 4.0). <span id="buoyTxt"></span></li>
     <li>Wave and wind forecast: <a href="#" data-url="https://open-meteo.com/">Open-Meteo.com</a> (CC BY 4.0), using Météo-France's wave model. Wind falls back to MET Norway.</li>
     <li>Drive times: <a href="#" data-url="https://project-osrm.org/">OSRM</a>, using map data © <a href="#" data-url="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. No live traffic. <a href="#" data-url="https://www.openstreetmap.org/fixthemap">Fix the map</a>. <span id="driveTxt"></span></li>

@@ -1,5 +1,6 @@
 // The beaches, and where each stretch of coast gets its data from.
 // area: [a point at sea for the wave forecast, Bureau tide place, its name, Bureau coastal waters zone, Bureau UV area, wind stations in order of preference, NSW time?]
+// GAUGES: the Bureau rain gauges for each area, closest first. Agnes Water has none that reports often enough, so it uses the forecast model.
 window.AREAS = {
   agnes: [-24.17, 151.92, 'QLD_TP156', 'Round Hill Head', 'QLD_MW009', 'QLD_PW014', [94384]],
   bargara: [-24.83, 152.58, 'QLD_TP005', 'Burnett Heads', 'QLD_MW009', 'QLD_PW014', [94387]],
@@ -28,8 +29,12 @@ window.AREAS = {
   woolgoolga: [-30.08, 153.25, 'NSW_TP039', 'North West Solitary Island', 'NSW_MW007', 'NSW_PW002', [95729], 1],
   coffs: [-30.33, 153.17, 'NSW_TP012', 'Coffs Harbour', 'NSW_MW007', 'NSW_PW002', [95729], 1]
 };
+window.GAUGES = { bargara: [94387], elliott: [94387], hervey: [95565], rainbow: [94584], noosa: [94570, 94569], coolum: [94569, 94570], mooloolaba: [94569], caloundra: [94569, 95566], woorim: [95566], bribie: [95566], redcliffe: [94578, 95566], sandgate: [94578], wynnum: [94561, 94578], straddie: [94561], goldcoast: [94580], south: [94592, 94580], tweed: [94592], brunswick: [94592, 94599], byron: [94599, 94596], ballina: [94596], evans: [94598], yamba: [94589], wooli: [94589], woolgoolga: [95729], coffs: [95729] };
+// The NSW Beachwatch swim site at a beach, where there is one. None cover the Tweed, Byron or Coffs coasts.
+window.SWIM_SITES = { 'Lennox Head': 'Seven Mile Beach (Lennox Head)', 'Shelly Beach, Ballina': 'Shelly Beach (Ballina)', 'Evans Head': 'Main Beach (Evans Head)', 'Main Beach, Yamba': 'Main Beach (Yamba)', 'Pippi Beach': 'Pippi Beach', 'Angourie': 'Spooky Beach', 'Wooli': 'Wooli Beach' };
 // beach: [name, place, lat, lon, area, way it faces in degrees, swell directions that reach it (from, to), kind]
 // kind: '' open to ocean swell, 'bay' sheltered from it, 'ferry' open to swell and only reached by ferry, '4wd' open to swell and only reached by driving on the sand
+// A tenth value of 1 means a river or creek runs out beside it, so the water stays dirty longer after rain
 window.BEACHES = [
   ['Agnes Water', 'Agnes Water', -24.212, 151.906, 'agnes', 60, 10, 110, ''],
   ['Bargara', 'Bundaberg', -24.818, 152.464, 'bargara', 70, 20, 100, 'bay'],
@@ -37,15 +42,15 @@ window.BEACHES = [
   ['Torquay', 'Hervey Bay', -25.284, 152.873, 'hervey', 10, 330, 50, 'bay'],
   ['Rainbow Beach', 'Cooloola', -25.902, 153.093, 'rainbow', 45, 20, 100, ''],
   ['Teewah Beach', 'Cooloola', -26.262, 153.07, 'noosa', 90, 40, 150, '4wd'],
-  ['Noosa Main Beach', 'Noosa', -26.386, 153.090, 'noosa', 10, 0, 80, ''],
+  ['Noosa Main Beach', 'Noosa', -26.386, 153.090, 'noosa', 10, 0, 80, '', 1],
   ['Sunshine Beach', 'Noosa', -26.4088, 153.1115, 'noosa', 95, 30, 160, ''],
   ['Peregian Beach', 'Sunshine Coast', -26.481, 153.0985, 'coolum', 90, 30, 160, ''],
   ['Coolum Beach', 'Sunshine Coast', -26.529, 153.091, 'coolum', 85, 20, 150, ''],
   ['Marcoola', 'Sunshine Coast', -26.59, 153.0982, 'coolum', 88, 30, 160, ''],
   ['Mudjimba', 'Sunshine Coast', -26.613, 153.1003, 'coolum', 83, 30, 150, ''],
-  ['Maroochydore', 'Sunshine Coast', -26.655, 153.105, 'mooloolaba', 65, 20, 140, ''],
+  ['Maroochydore', 'Sunshine Coast', -26.655, 153.105, 'mooloolaba', 65, 20, 140, '', 1],
   ['Alexandra Headland', 'Sunshine Coast', -26.672, 153.108, 'mooloolaba', 50, 20, 130, ''],
-  ['Mooloolaba', 'Sunshine Coast', -26.681, 153.12, 'mooloolaba', 20, 350, 80, ''],
+  ['Mooloolaba', 'Sunshine Coast', -26.681, 153.12, 'mooloolaba', 20, 350, 80, '', 1],
   ['Buddina', 'Sunshine Coast', -26.694, 153.135, 'mooloolaba', 85, 30, 160, ''],
   ['Wurtulla', 'Sunshine Coast', -26.758, 153.133, 'caloundra', 85, 30, 160, ''],
   ['Dicky Beach', 'Caloundra', -26.783, 153.139, 'caloundra', 75, 20, 140, ''],
@@ -63,35 +68,35 @@ window.BEACHES = [
   ['Wellington Point', 'Redlands', -27.467, 153.240, 'wynnum', 0, 300, 60, 'bay'],
   ['Cylinder Beach', 'North Stradbroke', -27.427, 153.533, 'straddie', 0, 340, 70, 'ferry'],
   ['Main Beach', 'North Stradbroke', -27.440, 153.545, 'straddie', 115, 50, 170, 'ferry'],
-  ['The Spit', 'Gold Coast', -27.955, 153.429, 'goldcoast', 85, 30, 150, ''],
+  ['The Spit', 'Gold Coast', -27.955, 153.429, 'goldcoast', 85, 30, 150, '', 1],
   ['Main Beach', 'Gold Coast', -27.977, 153.430, 'goldcoast', 85, 30, 150, ''],
   ['Surfers Paradise', 'Gold Coast', -28.003, 153.4325, 'goldcoast', 86, 30, 150, ''],
   ['Broadbeach', 'Gold Coast', -28.030, 153.435, 'goldcoast', 80, 30, 150, ''],
   ['Mermaid Beach', 'Gold Coast', -28.045, 153.440, 'goldcoast', 75, 30, 150, ''],
-  ['Burleigh Heads', 'Gold Coast', -28.089, 153.455, 'south', 50, 20, 140, ''],
+  ['Burleigh Heads', 'Gold Coast', -28.089, 153.455, 'south', 50, 20, 140, '', 1],
   ['Tallebudgera Creek', 'Gold Coast', -28.097, 153.459, 'south', 90, 60, 120, 'bay'],
-  ['Palm Beach', 'Gold Coast', -28.115, 153.470, 'south', 65, 20, 140, ''],
-  ['Currumbin', 'Gold Coast', -28.127, 153.486, 'south', 45, 10, 130, ''],
+  ['Palm Beach', 'Gold Coast', -28.115, 153.470, 'south', 65, 20, 140, '', 1],
+  ['Currumbin', 'Gold Coast', -28.127, 153.486, 'south', 45, 10, 130, '', 1],
   ['Tugun', 'Gold Coast', -28.146, 153.497, 'south', 55, 20, 130, ''],
   ['Kirra', 'Coolangatta', -28.1635, 153.5222, 'south', 15, 350, 90, ''],
   ['Coolangatta', 'Coolangatta', -28.167, 153.537, 'south', 10, 350, 90, ''],
   ['Greenmount', 'Coolangatta', -28.165, 153.543, 'south', 350, 340, 90, ''],
   ['Snapper Rocks', 'Coolangatta', -28.163, 153.549, 'south', 20, 350, 140, ''],
-  ['Duranbah', 'Tweed Heads', -28.168, 153.552, 'south', 75, 30, 160, ''],
+  ['Duranbah', 'Tweed Heads', -28.168, 153.552, 'south', 75, 30, 160, '', 1],
   ['Fingal Head', 'Tweed Coast', -28.200, 153.570, 'tweed', 80, 20, 150, ''],
   ['Kingscliff', 'Tweed Coast', -28.256, 153.578, 'tweed', 75, 20, 150, ''],
   ['Cabarita Beach', 'Tweed Coast', -28.332, 153.573, 'tweed', 80, 10, 140, ''],
   ['Pottsville', 'Tweed Coast', -28.387, 153.5695, 'brunswick', 95, 30, 160, ''],
-  ['Brunswick Heads', 'Byron Coast', -28.541, 153.556, 'brunswick', 75, 20, 150, ''],
+  ['Brunswick Heads', 'Byron Coast', -28.541, 153.556, 'brunswick', 75, 20, 150, '', 1],
   ['Belongil Beach', 'Byron Bay', -28.633, 153.602, 'byron', 15, 350, 90, ''],
   ['Main Beach', 'Byron Bay', -28.640, 153.614, 'byron', 10, 350, 90, ''],
   ['The Pass', 'Byron Bay', -28.636, 153.627, 'byron', 350, 340, 90, ''],
   ['Tallow Beach', 'Byron Bay', -28.665, 153.624, 'byron', 105, 60, 180, ''],
   ['Lennox Head', 'Ballina Coast', -28.793, 153.594, 'ballina', 75, 20, 160, ''],
   ['Shelly Beach', 'Ballina', -28.863, 153.594, 'ballina', 110, 50, 170, ''],
-  ['Evans Head', 'Evans Head', -29.115, 153.436, 'evans', 60, 10, 130, ''],
-  ['Iluka Bluff', 'Iluka', -29.402, 153.366, 'yamba', 95, 20, 150, ''],
-  ['Main Beach', 'Yamba', -29.436, 153.364, 'yamba', 75, 20, 140, ''],
+  ['Evans Head', 'Evans Head', -29.115, 153.436, 'evans', 60, 10, 130, '', 1],
+  ['Iluka Bluff', 'Iluka', -29.402, 153.366, 'yamba', 95, 20, 150, '', 1],
+  ['Main Beach', 'Yamba', -29.436, 153.364, 'yamba', 75, 20, 140, '', 1],
   ['Pippi Beach', 'Yamba', -29.446, 153.364, 'yamba', 110, 50, 170, ''],
   ['Angourie', 'Yamba', -29.478, 153.363, 'yamba', 80, 20, 160, ''],
   ['Wooli', 'Wooli', -29.880, 153.268, 'wooli', 95, 40, 160, ''],

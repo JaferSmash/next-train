@@ -37,7 +37,7 @@ public class MainActivity extends Activity {
     static final String UPDATE_BASE = "__UPDATE_BASE__";
     // The page may only ask for data from these weather, wave and driving time services.
     static final List<String> HOSTS = Arrays.asList("api.open-meteo.com", "marine-api.open-meteo.com", "geocoding-api.open-meteo.com",
-        "reg.bom.gov.au", "api.met.no", "apps.des.qld.gov.au", "router.project-osrm.org");
+        "reg.bom.gov.au", "api.met.no", "apps.des.qld.gov.au", "router.project-osrm.org", "api.beachwatch.nsw.gov.au");
     WebView web;
     Handler ui = new Handler(Looper.getMainLooper());
 
