@@ -5,8 +5,8 @@
   const get = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v === null ? d : v; } catch (e) { return d; } };
   const put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
 
-  // ---- settings, saved on every change. bed is minutes after midnight; readings are {t, v, err, lat, lon} ----
-  let S = Object.assign({ place: null, bed: 19 * 60, aircon: false, set: 24, readings: [] }, get('settings', {}));
+  // ---- settings, saved on every change. bed and off (aircon stops; null is all night) are minutes after the evening's midnight; age is a place in C.AGES; readings are {t, v, err, lat, lon} ----
+  let S = Object.assign({ place: null, bed: 19 * 60, aircon: false, set: 24, off: null, age: null, readings: [] }, get('settings', {}));
   const save = () => put('settings', S);
   const WAKE = 6; // the night ends at 6 am
   const here = () => S.readings.filter(r => S.place && C.km(r.lat, r.lon, S.place.lat, S.place.lon) < 1);
@@ -71,13 +71,15 @@
   // The night to show: the rest of this one if it's under way, otherwise the next one
   function night(T) {
     const d0 = dayStart(T), next = dayStart(d0 + 36 * H) + WAKE * H, bed = d0 + S.bed * 60e3;
-    if (T < d0 + (WAKE - 1) * H) return { from: T, to: d0 + WAKE * H, live: true };
-    return T >= bed ? { from: T, to: next, live: true } : { from: bed, to: next, live: false };
+    if (T < d0 + (WAKE - 1) * H) return { from: T, to: d0 + WAKE * H, live: true, day: dayStart(d0 - 12 * H) };
+    return T >= bed ? { from: T, to: next, live: true, day: d0 } : { from: bed, to: next, live: false, day: d0 };
   }
 
   // ---- the little person, dressed for the row ----
+  const head = skin => `<circle cx="60" cy="38" r="26" fill="${skin}"/><path d="M52 14q10-9 14 1" stroke="var(--hair)" stroke-width="4" stroke-linecap="round"/><path d="M44 40q5 5 10 0M66 40q5 5 10 0" stroke="var(--hair)" stroke-width="2.5" stroke-linecap="round"/><path d="M55 50q5 4 10 0" stroke="var(--hair)" stroke-width="2.5" stroke-linecap="round"/>`;
   function figure(look, tog) {
     const suit = look === 'suit' || look === 'puff', skin = 'var(--skin)', cl = 'var(--cloth)', L = (x1, y1, x2, y2, c, w) => `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+    if (look === 'wrap') return `<svg viewBox="0 0 120 176" fill="none" aria-hidden="true"><path d="M36 74q24-18 48 0c10 24 8 66-10 92q-14 8-28 0c-18-26-20-68-10-92z" fill="${cl}"/><path d="M40 70q34 26 42 62M80 70q-22 14-46 40" stroke="var(--cloth2)" stroke-width="2.5" stroke-linecap="round"/>${head(skin)}</svg>`;
     let s = L(44, 74, 22, 104, skin, 14) + L(76, 74, 98, 104, skin, 14) + L(50, 118, 44, 160, skin, 17) + L(70, 118, 76, 160, skin, 17) + `<rect x="38" y="64" width="44" height="66" rx="18" fill="${skin}"/>`;
     if (look === 'singlet') s += `<path d="M46 62v10q14 14 28 0V62h6q-2 12 4 18v34H36V80q6-6 4-18z" fill="${cl}"/>`;
     if (look === 'undies') s += `<path d="M37 104h46v8l-4 14q-12 0-17 10h-4q-5-10-17-10l-4-14z" fill="${cl}"/><path d="M37 106h46" stroke="var(--cloth2)" stroke-width="4"/>`;
@@ -92,7 +94,7 @@
         `<rect x="40" y="96" width="40" height="26" rx="8" fill="var(--nappy)"/><text x="60" y="115" text-anchor="middle" font-size="18" font-weight="800" fill="#33296f">${tog}</text>` +
         (look === 'puff' ? [86, 134, 150] : [140]).map(y => `<path d="M32 ${y}q14 6 26 0M62 ${y}q14 6 26 0" stroke="var(--cloth2)" stroke-width="2" fill="none"/>`).join('');
     }
-    return `<svg viewBox="0 0 120 176" fill="none" aria-hidden="true">${s}<circle cx="60" cy="38" r="26" fill="${skin}"/><path d="M52 14q10-9 14 1" stroke="var(--hair)" stroke-width="4" stroke-linecap="round"/><path d="M44 40q5 5 10 0M66 40q5 5 10 0" stroke="var(--hair)" stroke-width="2.5" stroke-linecap="round"/><path d="M55 50q5 4 10 0" stroke="var(--hair)" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+    return `<svg viewBox="0 0 120 176" fill="none" aria-hidden="true">${s}${head(skin)}</svg>`;
   }
 
   // ---- the screen ----
@@ -104,28 +106,35 @@
     const d = D && p && same(D.place, p) ? D : null, W = C.WEAR;
     out = d ? C.outside(d, T) : null;
     settings(T);
-    const n = d ? night(T) : null, r = n ? C.tonight({ out, now: T, from: n.from, to: n.to, aircon: S.aircon ? S.set : null, readings: here() }) : null;
+    const n = d ? night(T) : null, r = n ? C.tonight({ out, now: T, from: n.from, to: n.to, aircon: S.aircon ? S.set : null, off: S.aircon && S.off !== null ? n.day + S.off * 60e3 : null, readings: here() }) : null;
     $('main').hidden = !r;
     if (!r) { if (d && !busy) say('Not enough weather data for tonight yet. Tap Refresh.'); return; }
-    const w = W[r.band], up = W[r.band - 1], guess = !S.aircon && !r.shift.fresh;
+    const w = W[r.band], up = W[r.band - 1], ends = S.aircon && S.off !== null, guess = (!S.aircon || ends) && !r.shift.fresh, opts = C.choices(w, S.age), lead = x => lower(C.choices(x, S.age)[0].name);
+    $('ageBtn').innerHTML = '<span class="small">Age</span>' + (S.age === null ? 'Set age' : C.AGES[S.age]);
+    $('airBtn').innerHTML = '<span class="small">Room</span>' + (S.aircon ? `Aircon ${S.set}°${ends ? ', off ' + offText(T) : ' all night'}` : 'No aircon');
     $('when').textContent = n.live ? 'For the rest of tonight' : 'For bed at ' + clock(n.from);
-    const top = w.options[0]; $('pic').innerHTML = figure(top.look, top.tog); $('wear').textContent = top.name; $('wear').classList.toggle('longer', top.name.length > 24);
+    const top = opts[0]; $('pic').innerHTML = figure(top.look, top.tog); $('wear').textContent = top.name; $('wear').classList.toggle('longer', top.name.length > 24);
     $('more').textContent = top.more || ''; $('more').hidden = !top.more;
-    $('rows').innerHTML = w.options.length < 2 ? '' : '<h2>Or any one of these</h2>' + w.options.slice(1).map(o => `<div class="opt">${figure(o.look, o.tog)}<div><b>${o.name}</b>${o.more ? `<div class="small">${o.more}</div>` : ''}</div></div>`).join('');
-    $('warn').textContent = guess && up ? `The room is a guess. If it's really ${up.from}° or warmer: ${lower(up.options[0].name)}.` : r.band === 0 ? 'Too hot for clothes. Cool the room with a fan or aircon if you can, not blowing straight at them.' : '';
+    $('rows').innerHTML = opts.length < 2 ? '' : '<h2>Or any one of these</h2>' + opts.slice(1).map(o => `<div class="opt">${figure(o.look, o.tog)}<div><b>${o.name}</b>${o.more ? `<div class="small">${o.more}</div>` : ''}</div></div>`).join('');
+    $('warn').textContent = guess && up ? `The room is a guess. If it's really ${up.from}° or warmer: ${lead(up)}.` : r.band === 0 ? 'Too hot for clothes. Cool the room with a fan or aircon if you can, not blowing straight at them.' + (ends ? ' Leaving the aircon on longer would help.' : '') : '';
+    $('rise').hidden = !r.warmer;
+    if (r.warmer) $('rise').textContent = `The room starts at ${deg(r.start.room)} but could reach ${deg(r.max.room)}${ends ? ' after the aircon goes off' : ''}, so this is for the warmer part, from about ${clock(Math.round(r.warmer.t / (H / 2)) * H / 2)}. If their tummy feels cool before then, add a layer and take it off later.`;
     $('warn').hidden = !$('warn').textContent;
     const c = r.cooler && W[C.band(r.cooler.room)];
     $('later').hidden = !c;
-    if (c) $('later').textContent = `By ${about(r.cooler.t)} the room could be cool enough for ${lower(c.options[0].name)}. If their tummy feels cool then, add a layer.`;
+    if (c) $('later').textContent = `By ${about(r.cooler.t)} the room could be cool enough for something warmer: ${lead(c)}. If their tummy feels cool then, add a layer.`;
     const t3 = (l, v, s) => `<div><span class="small">${l}</span><b>${v}</b><span class="small">${s}</span></div>`;
-    $('temps').innerHTML = t3(n.live ? 'Room now' : 'Room at bedtime', deg(r.start.room), S.aircon ? 'aircon or heater' : guess ? 'estimate' : 'from your reading') + t3('Room at coolest', deg(r.min.room), S.aircon ? 'all night' : about(r.min.t)) + (() => { const o = r.rows.filter(x => x.out !== null).reduce((a, b) => !a || b.out < a.out ? b : a, null); return t3('Outside low', deg(o && o.out), o ? about(o.t) : ''); })();
-    $('roomBtn').textContent = S.aircon ? 'Change room or bedtime' : 'Enter the room temperature';
-    $('roomNote').textContent = S.aircon ? 'Assumes the room stays at ' + S.set + '° all night.' : r.shift.fresh ? 'Based on your latest thermometer reading.' : r.shift.n ? `Estimated from the weather, then adjusted by your last ${r.shift.n === 1 ? 'reading' : r.shift.n + ' readings'} of this room.` : 'Estimated from the weather for a typical Brisbane house without aircon on. Your room could easily be a few degrees different, so a thermometer reading helps a lot.';
+    $('temps').classList.toggle('four', ends);
+    $('temps').innerHTML = t3(n.live ? 'Room now' : 'Room at bedtime', deg(r.start.room), S.aircon && (!ends || r.start.t <= n.day + S.off * 60e3) ? 'aircon or heater' : guess ? 'estimate' : 'from your reading') + t3('Room at coolest', deg(r.min.room), S.aircon && !ends ? 'all night' : about(r.min.t)) + (ends ? t3('Room at warmest', deg(r.max.room), about(r.max.t)) : '') + (() => { const o = r.rows.filter(x => x.out !== null).reduce((a, b) => !a || b.out < a.out ? b : a, null); return t3('Outside low', deg(o && o.out), o ? about(o.t) : ''); })();
+    $('roomBtn').textContent = S.aircon ? 'Change aircon, bedtime or age' : 'Enter the room temperature';
+    $('roomNote').textContent = ends ? `Assumes the room is ${S.set}° until ${offText(T)}, then mostly back to its usual temperature about three hours later. That speed is a guess, and rooms vary.` : S.aircon ? 'Assumes the room stays at ' + S.set + '° all night.' : r.shift.fresh ? 'Based on your latest thermometer reading.' : r.shift.n ? `Estimated from the weather, then adjusted by your last ${r.shift.n === 1 ? 'reading' : r.shift.n + ' readings'} of this room.` : 'Estimated from the weather for a typical Brisbane house without aircon on. Your room could easily be a few degrees different, so a thermometer reading helps a lot.';
     chart(r);
-    $('ladder').innerHTML = '<tr><th>Room</th><th>Any one of these</th></tr>' + W.map((x, i) => `<tr${i === r.band ? ' class="on"' : ''}><td>${i === 0 ? x.from + '° and up' : i === W.length - 1 ? 'Under ' + W[i - 1].from + '°' : x.from + '° to ' + (W[i - 1].from - 1) + '°'}</td><td>${x.options.map(o => `<div class="any"><b>${o.name}</b>${o.more ? ' <span class="small">' + o.more + '</span>' : ''}</div>`).join('')}</td></tr>`).join('');
-    $('how').textContent = (S.aircon ? 'You said aircon or a heater keeps the room at ' + S.set + '°. ' : 'Sleep charts go by room temperature, but a forecast is for outside. In 77 Brisbane houses measured for a year, rooms sat close to the average outside temperature of the day in summer, a few degrees above it in winter, and moved only 0.4° for each degree outside. The app applies that to the last 24 hours and tonight\'s forecast, then corrects it with your readings. ') +
+    $('ladder').innerHTML = '<tr><th>Room</th><th>Any one of these</th></tr>' + W.map((x, i) => `<tr${i === r.band ? ' class="on"' : ''}><td>${i === 0 ? x.from + '° and up' : i === W.length - 1 ? 'Under ' + W[i - 1].from + '°' : x.from + '° to ' + (W[i - 1].from - 1) + '°'}</td><td>${C.choices(x, S.age).map(o => `<div class="any"><b>${o.name}</b>${o.more ? ' <span class="small">' + o.more + '</span>' : ''}</div>`).join('')}</td></tr>`).join('');
+    $('how').textContent = (S.aircon && !ends ? 'You said aircon or a heater keeps the room at ' + S.set + '°. ' : (ends ? `You said aircon or a heater keeps the room at ${S.set}° until ${offText(T)}. After that it's estimated. ` : '') + 'Sleep charts go by room temperature, but a forecast is for outside. In 77 Brisbane houses measured for a year, rooms sat close to the average outside temperature of the day in summer, a few degrees above it in winter, and moved only 0.4° for each degree outside. The app applies that to the last 24 hours and tonight\'s forecast, then corrects it with your readings. ') +
       'It dresses for the warmest the room gets tonight. ' + (d.station ? `Outside now comes from Bureau stations, the closest being ${d.station.name}, ${d.station.km.toFixed(0)} km away. ` : '') + (d.days.length ? `Tonight's low follows the Bureau's forecast for ${d.town}.` : '');
   }
+
+  const offText = T => clock(dayStart(T) + S.off * 60e3); // the time of day only
 
   function chart(r) {
     const R = r.rows, vals = R.flatMap(x => [x.room, x.out]).filter(v => v !== null), lo = Math.floor((Math.min(...vals) - 1) / 2) * 2, hi = Math.ceil((Math.max(...vals) + 1) / 2) * 2;
@@ -145,10 +154,19 @@
   }
 
   // ---- the bedroom page ----
+  const TIPS = [
+    'If you wrap them, the wrap counts as a layer. Stop at the first signs of rolling, or at 3 months. For a premature or unwell baby, ask your child health nurse.',
+    'Too old to wrap: arms free from now on. Once they pull up to stand, often at 10 to 11 months, it may be time to stop using a sleeping bag. A sleep suit with legs is an option.',
+    'No pillow or loose blanket until 2. Once they stand and climb, use a sleep suit with legs rather than a bag.',
+    'A light blanket is fine from 2, so a warm suit is optional. For walking around, choose a sleep suit with legs.'];
   let typed = null; // the reading being entered
   function settings(T) {
     const step = (id, text, down, up) => { $(id).innerHTML = `<button data-d="-1" aria-label="${down}">−</button><b>${text}</b><button data-d="1" aria-label="${up}">+</button>`; };
-    step('bedStep', clock(dayStart(T) + S.bed * 60e3), 'Earlier', 'Later'); step('acStep', S.set + '°', 'Cooler', 'Warmer');
+    step('bedStep', clock(dayStart(T) + S.bed * 60e3), 'Earlier', 'Later'); step('acStep', S.set + '°', 'Cooler', 'Warmer'); if (S.off !== null) step('offStep', offText(T), 'Earlier', 'Later');
+    $('ages').innerHTML = C.AGES.map((a, i) => `<button data-a="${i}" class="${i === S.age ? 'on' : ''}" aria-pressed="${i === S.age}">${a}</button>`).join('');
+    $('ageTip').textContent = $('ageTip2').textContent = S.age === null ? '' : TIPS[S.age]; $('ageTip2').hidden = S.age === null;
+    for (const b of $('until').children) { const on = (b.dataset.u === 'off') === (S.off !== null); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+    $('offBox').hidden = S.off === null;
     for (const b of $('mode').children) { const on = (b.dataset.m === 'ac') === S.aircon; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
     $('acBox').hidden = !S.aircon; $('readBox').hidden = S.aircon || !out;
     if (S.aircon || !out) return;
@@ -161,6 +179,9 @@
   const steps = (id, f) => { $(id).onclick = e => { const b = e.target.closest('[data-d]'); if (b) { f(+b.dataset.d); draw(); $(id).querySelector(`[data-d="${b.dataset.d}"]`).focus(); } }; };
   steps('bedStep', d => { S.bed = Math.max(17 * 60, Math.min(22 * 60, S.bed + 30 * d)); save(); });
   steps('acStep', d => { S.set = Math.max(14, Math.min(30, S.set + d)); save(); });
+  steps('offStep', d => { S.off = Math.max(18 * 60, Math.min(29.5 * 60, S.off + 30 * d)); save(); });
+  $('until').onclick = e => { const b = e.target.closest('[data-u]'); if (b) { S.off = b.dataset.u === 'off' ? (S.off === null ? 21.5 * 60 : S.off) : null; save(); draw(); } };
+  $('ages').onclick = e => { const b = e.target.closest('[data-a]'); if (b) { const a = +b.dataset.a; S.age = a === S.age ? null : a; save(); draw(); $('ages').children[a].focus(); } };
   steps('readStep', d => { typed = Math.max(5, Math.min(42, +$('readStep').dataset.v + d / 2)); });
   $('mode').onclick = e => { const b = e.target.closest('[data-m]'); if (b) { S.aircon = b.dataset.m === 'ac'; save(); draw(); } };
   $('readSave').onclick = () => {

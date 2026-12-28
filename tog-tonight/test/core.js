@@ -8,6 +8,11 @@ const row = c => C.WEAR[C.band(c)].from;
 // no option goes above the tog its room range allows, and every tog in a name matches its picture
 C.WEAR.forEach((w, i) => w.options.forEach(o => { a(!o.tog || +o.tog <= [.2, .2, 1, 2.5, 2.5, 3.5][i], o.name); a.equal((o.name.match(/[\d.]+(?= tog)/) || [undefined])[0], o.tog); }));
 
+// age: wraps only under 3 months, undies from 1, blankets from 2; every age has a choice in every row and nothing is lost when no age is set
+{ const has = (a, re) => C.WEAR.some(w => C.choices(w, a).some(o => re.test(o.name)));
+  for (const i of [0, 1, 2, 3]) { a.equal(has(i, /wrap/), i === 0); a.equal(has(i, /Undies/), i >= 2); a.equal(has(i, /blanket/), i === 3); a.equal(has(i, /pyjamas/), i > 0); C.WEAR.forEach(w => a(C.choices(w, i).length)); }
+  C.WEAR.forEach(w => a.equal(C.choices(w, null).length, w.options.length)); a.equal(C.choices(C.WEAR[0], null)[1].more, 'For a toddler.'); }
+
 // the room: matches the study's summer and winter middles, moves 0.41° per degree, and refuses without a day of data
 near(C.roomGuess(flat(25.9), T), 26.6); near(C.roomGuess(flat(17), T), 19.8);
 { const s = flat(20); s.find(x => x[0] === T - H)[1] = 30; near(C.roomGuess(s, T), 19.8 + (20 + 10 / 24 - 17) * .764 + .41 * (10 - 10 / 24)); }
@@ -31,6 +36,11 @@ near(C.spotReadings([{ km: 5, temps: flat(20) }], { spot: flat(22), stations: [f
 { const out = flat(k => k < 2 ? 24 : 15), r = C.tonight({ out, now: T, from: T, to: T + 11 * H, aircon: null, readings: [] });
   a(r.max.room >= r.min.room && r.band === C.band(r.max.room) && r.cooler && r.low > r.band);
   const ac = C.tonight({ out: [], now: T, from: T, to: T + 11 * H, aircon: 22, readings: [{ t: T, err: 9 }] }); a.equal(C.WEAR[ac.band].from, 20); a.equal(ac.cooler, null);
+  // aircon off part way: holds, then climbs to the usual room, counting readings, and the outfit is for the warmer part
+  const hot = flat(27.5), u = C.roomGuess(hot, T), q = C.tonight({ out: hot, now: T, from: T, to: T + 11 * H, aircon: 23, off: T + 2 * H, readings: [{ t: T - 20 * H, err: 1 }] }), rt = h => q.rows.find(r => r.t === T + h * H).room;
+  near(rt(2), 23); near(rt(3.5), u + 1 + (23 - u - 1) / Math.E); near(rt(11), u + 1, .1); a.equal(C.WEAR[q.band].from, 27); a(q.warmer.t > T + 2 * H); a.equal(q.start.room, 23);
+  near(C.tonight({ out: hot, now: T, from: T + 8 * H, to: T + 11 * H, aircon: 23, off: T + 2 * H, readings: [] }).start.room, u, .1); // opened long after it went off
+  a.equal(C.tonight({ out: [], now: T, from: T, to: T + 11 * H, aircon: 23, off: T + 2 * H, readings: [] }), null);
   a.equal(C.tonight({ out: [], now: T, from: T, to: T + 11 * H, aircon: null, readings: [] }), null); }
 
 a.deepEqual(C.parseBomDaily('<area aac="X"><forecast-period end-time-utc="2026-12-28T14:00:00Z"><element type="air_temperature_minimum" units="Celsius">24</element></forecast-period></area>', 'X'), [{ day: Date.UTC(2026, 11, 27, 14), low: 24, high: null }]);

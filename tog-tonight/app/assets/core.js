@@ -118,19 +118,22 @@
   // ---- what to wear ----
   // Warmest first. "from" is the lowest whole-degree room temperature for the row. Every option in a row suits that room, the first one
   // leading the screen: {look, tog (sleep suit or sleeping bag), name, more}. Sources are in the README. Options with no tog are this app's
-  // own reading of "dress your baby as you would dress yourself".
+  // own reading of "dress your baby as you would dress yourself". "ages" limits an option to some of AGES, and "who" says so while no age is set.
   const OVER = ' tog sleep suit or bag', WEAR = [
     { from: 27, options: [
       { look: 'nappy', name: 'Just a nappy' },
-      { look: 'undies', name: 'Undies', more: 'For a toddler.' },
+      { look: 'undies', name: 'Undies', ages: [2, 3], who: 'For a toddler.' },
+      { look: 'wrap', name: 'Nappy under a light muslin wrap', ages: [0], who: 'Under 3 months.' },
       { look: 'suit', tog: '0.2', name: 'Nappy and a 0.2' + OVER, more: 'The warmest choice, so only if they need one to settle. Check them more often.' }] },
     { from: 24, options: [
       { look: 'short', name: 'Short pyjamas' },
       { look: 'singlet', name: 'Nappy and singlet' },
+      { look: 'wrap', name: 'Nappy and singlet under a light muslin wrap', ages: [0], who: 'Under 3 months.' },
       { look: 'suit', tog: '0.2', name: 'Nappy and a 0.2' + OVER },
       { look: 'suit', tog: '0.2', name: 'Short-sleeve bodysuit and a 0.2' + OVER, more: 'Better if the room is nearer 24°.' }] },
     { from: 20, options: [
       { look: 'long', name: 'Long-sleeve pyjamas', more: 'Light cotton.' },
+      { look: 'wrap', name: 'Light grow suit under a light muslin wrap', ages: [0], who: 'Under 3 months.' },
       { look: 'suit', tog: '1.0', name: 'Short-sleeve bodysuit and a 1.0' + OVER },
       { look: 'suit', tog: '0.2', name: 'Long-sleeve pyjamas and a 0.2' + OVER },
       { look: 'suit', tog: '1.0', name: 'Long-sleeve pyjamas and a 1.0' + OVER, more: 'Better if the room is nearer 20°.' }] },
@@ -140,27 +143,42 @@
       { look: 'long', name: 'Warm long pyjamas and a singlet' }] },
     { from: 16, options: [
       { look: 'suit', tog: '2.5', name: 'Long pyjamas, singlet and a 2.5' + OVER },
-      { look: 'long', name: 'Warm long pyjamas, singlet and a thin blanket', more: 'For a toddler.' }] },
+      { look: 'long', name: 'Warm long pyjamas, singlet and a thin blanket', ages: [3], who: 'From 2 years.' }] },
     { from: -99, options: [
       { look: 'puff', tog: '3.5', name: 'Warm long pyjamas, singlet and a 3.5' + OVER, more: 'Pyjamas alone are too cold here. Warm the room if you can.' }] }
   ];
+  const AGES = ['Under 3 months', '3 to 12 months', '1 to 2 years', '2 years and over'];
+  // The options for an age (0 to 3, or null when not set). Newborn clothes go by other names.
+  function choices(w, age) {
+    return w.options.filter(o => age === null || !o.ages || o.ages.includes(age)).map(o => Object.assign({}, o, {
+      name: age !== 0 ? o.name : o.name.replace('Short pyjamas', 'Short-sleeve bodysuit').replace('Long-sleeve pyjamas', 'Long-sleeve grow suit').replace('ong pyjamas', 'ong-sleeve grow suit'),
+      more: [age === null && o.who, o.more].filter(Boolean).join(' ')
+    }));
+  }
   const band = c => WEAR.findIndex(w => Math.round(c) >= w.from);
 
   // ---- tonight ----
-  // o: {out, now, from, to, aircon (°C or null), readings}. Dresses for the warmest the room gets, because overheating is the bigger danger.
+  // o: {out, now, from, to, aircon (°C or null), off (when the aircon stops, or null for all night), readings}. Dresses for the warmest the room gets, because overheating is the bigger danger.
   function tonight(o) {
-    const shift = o.aircon === null ? roomShift(o.readings, o.now) : { by: 0, n: 0 }, rows = [];
+    const off = o.off === undefined ? null : o.off, shift = o.aircon === null || off !== null ? roomShift(o.readings, o.now) : { by: 0, n: 0 }, rows = [];
+    const natural = t => { const g = roomGuess(o.out, t); return g === null ? null : g + shift.by; };
+    // Once the aircon stops, the room drifts back to what it would have been without it. How fast is an assumption: two thirds of the way in 90 minutes.
+    const room = t => {
+      if (o.aircon === null) return natural(t);
+      if (off === null || t <= off) return o.aircon;
+      const g = natural(t); return g === null ? null : g + (o.aircon - g) * Math.exp(-(t - off) / (1.5 * H));
+    };
     for (let t = o.from; t <= o.to; t += H / 2) {
-      const g = o.aircon !== null ? o.aircon : roomGuess(o.out, t);
-      if (g !== null) rows.push({ t, room: g + (o.aircon === null ? shift.by : 0), out: at(o.out, t) });
+      const g = room(t); if (g !== null) rows.push({ t, room: g, out: at(o.out, t) });
     }
     if (rows.length < Math.max(1, 0.8 * (o.to - o.from) / (H / 2))) return null;
     const start = rows[0], max = rows.reduce((a, b) => b.room > a.room ? b : a), min = rows.reduce((a, b) => b.room < a.room ? b : a);
     const b = band(max.room), low = band(min.room);
     const cooler = low > b ? rows.find(r => r.t >= max.t && band(r.room) > b) : null;
-    return { rows, start, max, min, band: b, low, cooler, shift };
+    const warmer = band(start.room) > b ? rows.find(r => band(r.room) === b) : null; // starts cooler than the row it dresses for
+    return { rows, warmer, start, max, min, band: b, low, cooler, shift };
   }
 
-  g.Core = { H, km, states, at, parseStations, parseReadings, parseOpenMeteo, parseMetNo, parseBomDaily, BOM_FILES, spotReadings, curve, outside, roomGuess, roomShift, WEAR, band, tonight };
+  g.Core = { H, km, states, at, parseStations, parseReadings, parseOpenMeteo, parseMetNo, parseBomDaily, BOM_FILES, spotReadings, curve, outside, roomGuess, roomShift, WEAR, AGES, choices, band, tonight };
   if (typeof module !== 'undefined') module.exports = g.Core;
 })(typeof window !== 'undefined' ? window : globalThis);
