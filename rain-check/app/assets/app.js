@@ -145,15 +145,20 @@
     throw err;
   }
   // Follows the rain on the closest radar's last half hour of pictures, to see whether it's heading here and when it lands
-  const loopRadars = p => C.radarsFar(p.lat, p.lon).filter(r => r.km <= 150).slice(0, 3);
+  const loopRadars = p => C.radarsFar(p.lat, p.lon).filter(r => r.km <= 250).slice(0, 3);
   async function radarLoop(p) {
     let err = new Error('no radar near enough');
     for (const r of loopRadars(p)) {
       const [x, y] = C.pixel(r, p.lat, p.lon, 1);
       try {
         const l = (await pictureList(r.id, '2')).slice(-7);
-        const frames = (await Promise.all(l.map(async i => ({ t: i.t, map: C.rainMap(await square(await fetchText('https://reg.bom.gov.au' + i.path, true).then(b => { maps.keep(i.path, b); return b; }), x, y, 128)) })).map(q => q.catch(() => null)))).filter(Boolean), last = frames[frames.length - 1];
-        if (last && now() - last.t < 25 * 60e3) return Object.assign({ radar: true }, C.arrival(frames) || { t: last.t, lost: true });
+        const frames = (await Promise.all(l.map(async i => ({ t: i.t, px: await square(await fetchText('https://reg.bom.gov.au' + i.path, true).then(b => { maps.keep(i.path, b); return b; }), x, y, 128) })).map(q => q.catch(() => null)))).filter(Boolean), last = frames[frames.length - 1];
+        if (last && now() - last.t < 25 * 60e3) {
+          const rates = frames.map(f => [f.t, C.rateAt(f.px, 256)]).filter(f => f[1] !== null); frames.forEach(f => { f.map = C.rainMap(f.px); delete f.px; });
+          const path = (r.km <= 150 && C.arrival(frames)) || { t: last.t, lost: true, km: r.km }, rate = rates.length && rates[rates.length - 1][0] === last.t ? rates[rates.length - 1][1] : 0;
+          if (rate >= 0.2) { path.at = last.t; if (path.lost) path.next = [{ a: last.t, b: last.t + H / 2, mm: rate / 2 }]; } // raining here now; with no path to follow, assume half an hour more
+          return Object.assign(path, { km: r.km, rates, rate });
+        }
         err = new Error('out of date');
       } catch (e) { err = e; }
     }
@@ -262,7 +267,23 @@
 
   const farNote = () => pending ? 'Checking rain radar…' : !D.far ? 'No rain radar reaches here.'
     : `The closest radar that can see your spot is ${dist(D.far.km)} away. In the half hour to ${clock(D.far.t)} it saw ${D.far.mm ? `rain of about ${C.mm(D.far.mm)} mm an hour` : 'no rain'} there.${D.far.km > 100 ? ' From that far it can miss light rain.' : ''}`;
-  const big = v => v === null ? '–' : C.mm(v) + '<i>mm</i>';
+  // The live radar loop, while it's recent enough to speak for now
+  const loopNow = T => D.path && D.path.rates && T - D.path.t < 25 * 60e3 ? D.path : null;
+  const rainingNow = T => { const l = loopNow(T); return l && T - l.t < 15 * 60e3 && l.rate >= 0.2 ? l : null; };
+  // Rain at the spot in the last P hours, with what the live radar has seen there added in
+  function spotNow(P, T) {
+    if (!P) return null;
+    const l = loopNow(T), s = C.spotRain(D.radar, D.gauges, P, nineAm(T), D.grid, timing, null, l ? null : D.far), x = l ? C.liveExtra(D.radar, D.gauges, l) : 0;
+    if (!s) return l && P === 1 ? { mm: x, lo: x, hi: x, end: l.t, extra: x } : null;
+    return x < 0.05 ? s : Object.assign(s, { mm: s.mm + x, end: Math.max(s.end, l.t), extra: x });
+  }
+  // The forecast, lifted where the live radar has more rain on top of you or about to be than the first hour allows for
+  function forecastNow(src, a, b, T) {
+    const f = C.forecast(src, a, b), l = loopNow(T); if (!l || a - T > H) return f;
+    const e = Math.min(b, T + H), soon = C.radarSoon(l, a, e), had = soon ? C.forecast(src, a, e) : null, more = soon - (had ? had.mm : 0);
+    return more < 0.05 ? f : f ? Object.assign(f, { mm: f.mm + more, live: more }) : null;
+  }
+  const big = (v, wet) => v === null ? '–' : (wet && v < 0.05 ? '<span class="lt">under</span> 0.1' : C.mm(v)) + '<i>mm</i>';
   function draw() {
     status(); favs();
     $('main').hidden = !S.place;
@@ -271,16 +292,16 @@
     const T = now(), P = pastH(), N = nextH(), src = D.sources, none = 'Tap a button above to add time.';
 
     // past
-    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = C.spotRain(D.radar, D.gauges, P, nineAm(T), D.grid, timing, null, D.far), busy = P > 72 && !spot && (filling === D || pending || longer);
+    const g = D.gauges.map(x => ({ g: x, mm: C.rainIn(x.rain, x.lastRain - P * H, x.lastRain) })).filter(x => x.mm !== null), spot = spotNow(P, T), busy = P > 72 && !spot && (filling === D || pending || longer);
     const est = src.map(s => s.noPast || !P ? null : C.rainIn(s.rain, T - P * H, T)), ei = est.findIndex(v => v !== null);
     $('pastMsg').textContent = !P ? none : busy ? (filling === D ? `Loading older days, ${left} to go…` : 'Loading…') : !spot && ei < 0 ? (pending ? 'Loading…' : 'No rain data for this time.') : '';
     if (!P || busy) {
       $('pastBig').innerHTML = big(null);
       $('pastSub').textContent = !P ? none : filling === D ? `Loading older days, ${left} to go…` : 'Loading…';
     } else if (spot) {
-      $('pastBig').innerHTML = big(spot.mm);
+      $('pastBig').innerHTML = big(spot.mm, rainingNow(T));
       const range = spot.hi === 0 ? 'no rain' : `about ${C.mm(spot.lo)} to ${C.mm(spot.hi)} mm`;
-      $('pastSub').textContent = spot.map ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. ${D.radar ? 'Recent days are from rain radar, about 500 m squares. Older days are' : 'Full days are'} from the Bureau's daily rainfall map, 5 km squares.` + ' Longer totals are estimates.'
+      $('pastSub').textContent = (spot.extra || rainingNow(T)) && !spot.map && !spot.lo ? `The live radar has seen rain over your spot that ${D.radar ? "the Bureau's hourly rainfall picture hasn't" : "the rain gauges around you haven't"} caught, so this is estimated from the live radar${D.gauges.length ? ' and the gauges nearby' : ''}, in the ${hrs(P)} to ${clock(spot.end)}.` : spot.map ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. ${D.radar ? 'Recent days are from rain radar, about 500 m squares. Older days are' : 'Full days are'} from the Bureau's daily rainfall map, 5 km squares.` + ' Longer totals are estimates.'
         : spot.radar ? `At your spot, in the ${hrs(P)} to ${clock(spot.end)}. ${D.radar.km > 122 ? `The closest rain radar is ${dist(D.radar.km)} away, so it's less exact here. It` : 'Rain radar'} shows ${range} on the 500 m square you're in.`
         : (g.length > 1 ? 'Worked out for your spot from the rain gauges around you' : g.length ? 'From the only gauge nearby' : 'From the closest rain radar') + (spot.far && g.length ? ' and the closest rain radar' : '') + `, in the ${hrs(P)} to ${clock(spot.end)}. ` + farNote();
     } else {
@@ -291,14 +312,15 @@
     $('gauges').innerHTML = g.length ? g.map(x => `<div class="ln"><span>${esc(x.g.name)}, ${dist(x.g.km)}</span><b>${C.mm(x.mm)} mm</b></div>`).join('') : '';
 
     // next
-    const fc = src.map(s => N ? C.rainIn(s.rain, T, T + N * H) : null), f = C.forecast(src, T, T + N * H), have = fc.filter(v => v !== null);
-    $('nextBig').innerHTML = big(f ? f.mm : null); $('nextMsg').textContent = !N ? none : f || !pending ? '' : 'Loading…';
+    const fc = src.map(s => N ? C.rainIn(s.rain, T, T + N * H) : null), f = forecastNow(src, T, T + N * H, T), have = fc.filter(v => v !== null);
+    { const l = rainingNow(T), r = l && Math.round(l.rate * 2) / 2; $('nowMsg').hidden = !l; $('nowMsg').textContent = l ? `Raining now, ${l.rate < 2.5 ? 'light' : l.rate < 10 ? 'moderate' : 'heavy'}, about ${r < 1 ? 'half a mm' : (r < 10 ? r : Math.round(r)) + ' mm'} an hour.` : ''; }
+    $('nextBig').innerHTML = big(f ? f.mm : null, rainingNow(T)); $('nextMsg').textContent = !N ? none : f || !pending ? '' : 'Loading…';
     if (!f) $('nextSub').textContent = !N ? none : pending ? 'Loading…' : 'No forecast covers this time.';
     else {
       const s = f.from[0], cs = [s].concat(src).map(x => ({ x, c: C.chanceIn(x, T, T + N * H) })).find(x => x.c !== null);
       const lo = C.mm(Math.min(...have)), hi = C.mm(Math.max(...have));
       const last = f.from[f.from.length - 1];
-      $('nextSub').innerHTML = (f.split ? `From ${esc(s.name)} until ${esc(fmt(f.split, { weekday: 'long' }))}, then ${esc(last.name)}, which gives only a chance of rain for the rest of today. `
+      $('nextSub').innerHTML = (f.live ? `Includes ${C.mm(f.live)} mm the live radar shows over you or on its way in the next hour. ` : '') + (f.split ? `From ${esc(s.name)} until ${esc(fmt(f.split, { weekday: 'long' }))}, then ${esc(last.name)}, which gives only a chance of rain for the rest of today. `
         : s.local ? `From the ${esc(s.name)}, your local forecast. ` : `From ${esc(s.name)}${s.acc ? (D.checked ? ', the most accurate here lately' : ', the closest to the other sources lately') : ''}. `) +
         (have.length > 1 ? (lo === hi ? `All ${have.length} sources say ${lo} mm. ` : `The ${have.length} sources range from ${lo} to ${hi} mm. `) : '') +
         (cs ? `<div class="small">Highest chance in any hour: ${Math.round(cs.c)}%${cs.x === s ? '' : ' (' + esc(cs.x.name) + ')'}</div>` : '');
@@ -326,11 +348,11 @@
     for (let n = dayNo(r[0]); n <= dayNo(r[1]); n++) {
       const k = keyOf(n), a = midnight(k), b = midnight(keyOf(n + 1)); let past = 0, next = 0;
       if (a < T) {
-        const s = C.spotRain(D.radar, D.gauges, 0, nine, D.grid, timing, [a, Math.min(b, T)]);
-        past = s ? s.mm : timing(a, Math.min(b, T)); if (!s && past !== null) est = true;
+        const s = C.spotRain(D.radar, D.gauges, 0, nine, D.grid, timing, [a, Math.min(b, T)]), l = b > T && loopNow(T);
+        past = s ? s.mm + (l ? C.liveExtra(D.radar, D.gauges, l) : 0) : timing(a, Math.min(b, T)); if (!s && past !== null) est = true;
       }
       if (b > T) {
-        const f = C.forecast(src, Math.max(a, T), b);
+        const f = forecastNow(src, Math.max(a, T), b, T);
         next = f ? f.mm : null; if (f) for (const s of f.from) if (!names.includes(s.name)) names.push(s.name);
       }
       const v = past === null || next === null ? null : past + next;
@@ -398,11 +420,13 @@
 
   // 24 hours back, 24 hours ahead: temperature and rain on the main screen, rain again with an hourly list behind the two rain numbers. Touch one to read an hour.
   function charts(T, g, top) {
-    const h0 = Math.floor(T / H) * H, a = h0 - 23 * H, rows = [];
+    const h0 = Math.floor(T / H) * H, a = h0 - 23 * H, rows = [], l = loopNow(T), extra = l ? C.liveExtra(D.radar, D.gauges, l) : 0, seen = l && extra >= 0.05 ? C.loopRain(l.rates) : [];
+    const live = (a, b) => Math.min(extra, seen.reduce((n, x) => n + x.mm * Math.max(0, Math.min(x.b, b) - Math.max(x.a, a)) / (x.b - x.a), 0)); // rain only the live radar has seen
     for (let t = a; t <= h0 + 24 * H; t += H) {
       const past = t <= T, use = past ? (g || top) : top;
       let r = use ? (use.rainAt ? use.rainAt(t - H, t) : C.rainIn(use.rain, t - H, t)) : null, c = use ? C.tempAt(use.temps, t) : null;
       if (past && g && top && c === null) c = C.tempAt(top.temps, t);
+      if (l && t >= h0 && t <= h0 + H) { const v = live(t - H, t) + (past ? 0 : C.radarSoon(l, Math.max(T, t - H), t)); if (v >= 0.05) r = Math.max(r || 0, v); }
       rows.push({ t, r, c, past });
     }
     const cs = rows.map(r => r.c).filter(v => v !== null), rs = rows.map(r => r.r).filter(v => v !== null);
@@ -486,15 +510,16 @@
   setInterval(() => {
     if (document.hidden || !D || !D.at || pending || infoOpen()) return;
     storm(now(), D.sources); maps.live();
+    if (now() - D.at > 10 * 60e3 && now() - started > 60e3) return start(); // everything, every 10 minutes
     const d = D; if (now() - looked < 5 * 60e3 || now() - d.at < 5 * 60e3 || !C.states(d.place.lat, d.place.lon).length || !loopRadars(d.place).length) return;
-    looked = now(); radarLoop(d.place).then(r => { if (D === d) { d.path = r; storm(now(), d.sources); wash(now(), d.sources); } }, () => { });
+    looked = now(); radarLoop(d.place).then(r => { if (D === d) { d.path = r; if (!document.activeElement || document.activeElement.tagName !== 'INPUT') draw(); } }, () => { });
   }, 20e3);
 
   // ---- washing ----
   const when = t => t === dayStart(dayStart(now()) + 36 * H) ? 'midnight tonight' : clock(t).replace(':00', '') + (dayStart(t) === dayStart(now()) ? '' : dayStart(t) === dayStart(dayStart(now()) + 36 * H) ? ' tomorrow' : ' on ' + fmt(t, { weekday: 'long' }));
   const half = t => Math.ceil(t / (H / 2)) * H / 2; // drying times are estimates, so round up to the half hour
   function wash(T, src) {
-    const g = D.gauges.find(x => x.air && T - x.air.t < 3 * H), last = C.spotRain(D.radar, D.gauges, 1, nineAm(T), D.grid, timing, null, D.far), wet = last && T - last.end < 1.5 * H && last.mm >= 0.2;
+    const g = D.gauges.find(x => x.air && T - x.air.t < 3 * H), last = spotNow(1, T), wet = rainingNow(T) || last && T - last.end < 1.5 * H && last.mm >= 0.2;
     const path = D.path && !D.path.lost && T - D.path.t < 25 * 60e3 ? D.path : null, air = [D.air, D.airMet].find(a => a && a.length), w = pending && !D.at ? null : C.washing(src, air, T, g ? g.air : null, wet, path && path.at);
     $('washBig').textContent = w ? { yes: 'Yes', maybe: 'Maybe', no: 'No' }[w.state] : '–';
     if (!w) { $('washMsg').textContent = pending ? 'Loading…' : 'No humidity or rain forecast right now.'; $('washSub').textContent = $('washMsg').textContent; return; }

@@ -35,6 +35,8 @@ h2{font-size:18px;margin:0 0 8px}
 .map{margin-top:12px}.map canvas{display:block;width:100%;height:auto;border-radius:10px;background:var(--card)}
 .map.empty canvas,.map.empty button,.map.empty .mapKey{display:none}.mapBar{display:flex;align-items:center;gap:8px;margin-top:6px}.mapCap{flex:1}.mapBar button{min-width:44px;padding:0 12px}.mapBar button:disabled{opacity:.4}
 .mapKey{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:4px}.mapKey i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:4px;border:1px solid var(--line)}#radarMap .mapKey{gap:2px}#radarMap .mapKey i{margin:0}
+.lt{font-size:.45em}
+#nowMsg{font-weight:600;color:var(--rain)}
 .gap{margin-top:18px!important}section .wide{width:100%}
 .seg{display:flex;gap:8px}
 .seg button{flex:1;padding:0 6px}
@@ -98,6 +100,7 @@ h3{font-size:16px;margin:24px 0 6px}
   <h2>How much it rained</h2>
   <div class="seg" id="pastSeg"></div><div id="pastCus"></div>
   <button class="num" data-open="pastPage"><span class="big" id="pastBig"></span><span class="more" aria-hidden="true">Details</span></button>
+  <div id="nowMsg" hidden></div>
   <div id="pastMsg" class="small"></div>
   <div id="rainChart"></div>
   <div id="pastMap"></div>

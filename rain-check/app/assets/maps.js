@@ -21,6 +21,8 @@ window.RainMaps = env => {
   const canvas = (w = 512, h = 512) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   const bins = async path => { const im = await picture(path); if (!im.bins) { const c = canvas(), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); im.bins = C.allBins(g.getImageData(0, 0, 512, 512).data); } return im.bins; };
 
+  const rates = im => { if (!im.rates) { const c = canvas(), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); im.rates = C.allRates(g.getImageData(0, 0, 512, 512).data); } return im.rates; };
+
   // The background under a radar's picture. zoom is the Bureau's: 3 reaches 128 km, 2 reaches 256 km, 1 reaches 512 km.
   const SCALE = { 3: 2, 2: 1, 1: 0.5 }, bases = new Map();
   function base(r, zoom) {
@@ -165,6 +167,12 @@ window.RainMaps = env => {
     const add = async (path, f, minus) => { const v = await bins(path), u = minus ? await bins(minus) : null; for (let i = 0; i < v.length; i++) if (v[i]) out[i] += f * Math.max(0, C.MIDS[v[i]] - (u ? C.MIDS[u[i]] : 0)); };
     const guess = async (x, y) => { rough = true; const at = await forecast(r, o.model).then(m => m(x, y), () => null); at ? spread(out, r, at, 1) : gaps++; };
     const last = s.B[s.B.length - 1], fresh = last && T - last.t < 1.5 * H ? last : null, past = Math.min(b, T);
+    // The hourly picture drops light and brand new rain, so where it's empty use what the live radar saw. A map with no such picture uses that alone for short times.
+    const seen = async only => {
+      const l = (await list(r.id, 3)).slice(-7), v = await Promise.all(l.map(async i => rates(await picture(i.path)))), u = only ? await bins(only) : null; if (l.length < 2 || T - l[l.length - 1].t > 25 * 60e3) return false;
+      for (let i = 0; i < out.length; i++) if (!u || !u[i]) { let n = 0, wet = 0; for (const x of v) if (x[i] > 0) { n += x[i]; wet++; } if (wet > 1) out[i] += n / 12; } return true;
+    };
+    if (b >= T - 5 * 60e3 && a < T && r.id) { if (fresh) await seen(fresh.path).catch(() => 0); else if (T - a <= H + 5 * 60e3 && await seen().catch(() => 0)) { rough = true; a = T; } }
     if (fresh && b >= T - 5 * 60e3 && T - a <= H + 5 * 60e3) await add(fresh.path, 1); // the last hour has a picture of its own
     else if (a < past - 5 * 60e3) {
       if (past > nine) { // since 9 am
